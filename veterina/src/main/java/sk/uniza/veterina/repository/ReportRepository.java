@@ -11,7 +11,7 @@ public class ReportRepository {
     private final JdbcTemplate jdbc;
     public ReportRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
-    public List<Map<String, Object>> objectReport() {
+    public List<Map<String, Object>> objectReport(long offset) {
         return jdbc.queryForList("""
             SELECT v.id_vysetrenie, z.meno zviera,
                    v.detaily_stavu.teplota_c teplota_c,
@@ -22,8 +22,9 @@ public class ReportRepository {
             FROM vysetrenie v
             JOIN zdravotna_karta zk ON zk.id_zdravotna_karta=v.id_zdravotna_karta
             JOIN zviera z ON z.id_zviera=zk.id_zviera
-            ORDER BY v.detaily_stavu
-            """);
+            ORDER BY v.detaily_stavu, v.id_vysetrenie
+            OFFSET ? ROWS FETCH NEXT 51 ROWS ONLY
+            """, offset);
     }
 
     public String jsonReport() {
