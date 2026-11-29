@@ -27,10 +27,10 @@
 <div th:fragment="pagination">
     <nav th:if="${page > 1 or hasNextPage}" class="actions" aria-label="Stránkovanie">
         <a th:if="${page > 1}" class="btn secondary"
-           th:href="|?page=${page - 1}|">Predchádzajúca</a>
+           th:href="|?page=${page - 1}${paginationSuffix ?: ''}|">Predchádzajúca</a>
         <span th:text="|Strana ${page}|"></span>
         <a th:if="${hasNextPage}" class="btn secondary"
-           th:href="|?page=${page + 1L}|">Ďalšia</a>
+           th:href="|?page=${page + 1L}${paginationSuffix ?: ''}|">Ďalšia</a>
     </nav>
 </div>
 <div th:fragment="photoPreview(fileUrl, label)" class="file-preview">

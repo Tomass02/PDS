@@ -20,7 +20,7 @@
         <button class="btn">Zobraziť</button>
     </form>
     <p th:if="${items.isEmpty()}">Pre tento výstup nie sú dostupné údaje.</p>
-    <p th:if="${report.id != 'prilohy' and items.size() == 50}">Zobrazuje sa prvých 50 výsledkov.</p>
+    <p th:if="${page == null and items.size() == 50}">Zobrazuje sa prvých 50 výsledkov.</p>
     <div class="table-wrap" th:unless="${items.isEmpty()}">
         <table>
             <thead><tr><th scope="col" th:each="column : ${report.columns}" th:text="${column}"></th></tr></thead>
@@ -42,7 +42,7 @@
             </tbody>
         </table>
     </div>
-    <div th:if="${report.id == 'prilohy'}">
+    <div th:if="${page != null}">
         <div th:replace="~{fragments :: pagination}"></div>
     </div>
 </main>

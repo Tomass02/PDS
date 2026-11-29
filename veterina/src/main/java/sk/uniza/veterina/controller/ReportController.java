@@ -48,7 +48,10 @@ public class ReportController {
         model.addAttribute("lastPickerYear", Math.max(2027, Year.now().getValue() + 1));
         model.addAttribute("report", report);
         model.addAttribute("reportNumber", statistics.definitions().indexOf(report) + 3);
-        if (id.equals("prilohy")) {
+        if (id.equals("prilohy") || id.equals("najnovsie-vysetrenia")) {
+            if (report.isYearly()) {
+                model.addAttribute("paginationSuffix", "&year=" + selectedYear);
+            }
             return CrudPagination.list(model, page, offset -> statistics.run(report, selectedYear, offset),
                     "report/statistical");
         }
