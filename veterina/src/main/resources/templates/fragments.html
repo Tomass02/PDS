@@ -15,14 +15,43 @@
             <a href="/polozky">Polozky</a>
             <a href="/platby">Platby</a>
             <a href="/predpisy">Predpisy</a>
-            <a href="/report/object">Objektovy vystup</a>
-            <a href="/report/json" target="_blank">JSON</a>
+            <a th:href="@{/report}">Výstupy</a>
+            <a th:href="@{/report/json-view}">JSON</a>
         </nav>
     </div>
     <div class="page-head"><h1 th:text="${title}">Nadpis</h1></div>
 </header>
 <div th:fragment="messages">
     <div class="alert error" th:if="${error}" th:text="${error}"></div>
+</div>
+<div th:fragment="pagination">
+    <nav th:if="${page > 1 or hasNextPage}" class="actions" aria-label="Stránkovanie">
+        <a th:if="${page > 1}" class="btn secondary"
+           th:href="|?page=${page - 1}|">Predchádzajúca</a>
+        <span th:text="|Strana ${page}|"></span>
+        <a th:if="${hasNextPage}" class="btn secondary"
+           th:href="|?page=${page + 1L}|">Ďalšia</a>
+    </nav>
+</div>
+<div th:fragment="photoPreview(fileUrl, label)" class="file-preview">
+    <a th:href="${fileUrl}" target="_blank" rel="noopener">
+        <img th:src="${fileUrl}" th:alt="${label}" width="180" height="120"
+             loading="lazy" decoding="async">
+    </a>
+</div>
+<div th:fragment="scanPreview(fileUrl, label)" class="file-preview">
+    <iframe th:src="${fileUrl + '#view=Fit'}" th:title="${label}" loading="lazy"></iframe>
+    <a th:href="${fileUrl}" target="_blank" rel="noopener">Otvoriť sken</a>
+</div>
+<div th:fragment="recordLookup(fieldName, label, url, selectedId, selectedLabel)"
+     class="field" th:attr="data-record-lookup=${url}">
+    <label th:for="${fieldName + '-search'}" th:text="${label}"></label>
+    <input type="hidden" th:name="${fieldName}" th:value="${selectedId}">
+    <input type="search" th:id="${fieldName + '-search'}" autocomplete="off" required maxlength="100"
+           placeholder="Hľadaj podľa názvu alebo ID"
+           th:value="${selectedId == null ? '' : '#' + selectedId + ' – ' + selectedLabel}">
+    <div class="autocomplete-results"></div>
+    <small role="status"></small>
 </div>
 </body>
 </html>
