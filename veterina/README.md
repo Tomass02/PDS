@@ -17,15 +17,30 @@ CRUD je implementovany nad vsetkymi tabulkami:
 - PLATBA
 - PREDPIS
 
-Dalej zostava:
+## Výstupy
 
-- objektovy vystup nad `T_ZDRAVOTNY_STAV`,
-- volanie `vypocitaj_rizikovy_index()`,
-- triedenie objektov cez MAP metodu,
-- JSON report generovany priamo v Oracle,
-- BLOB fotografia zvierata,
-- BLOB scan faktury,
-- povodne SQL skripty `1CreateDbSchema.sql` a `2Checkpoint.sql`.
+V aplikácii otvorte **Výstupy** (`/report`). Pri reportoch s filtrom roka sa použije rok 2025, ak rok nezvolíte ručne. Mesačné výstupy zobrazujú aj mesiace bez záznamov.
+
+| # | Výstup | Čo zobrazuje | Použité techniky |
+| --- | --- | --- | --- |
+| 1 | Zdravotný stav a rizikový index | Namerané hodnoty a riziko pri vyšetreniach. | `T_ZDRAVOTNY_STAV`, `vypocitaj_rizikovy_index()`, triedenie cez `MAP` |
+| 2 | Zvieratá a majitelia v JSON | Identifikáciu, druh, dátum narodenia a majiteľa každého zvieraťa. | Oracle `JSON_OBJECT`, `JSON_ARRAYAGG` |
+| 3 | Vyšetrenia po mesiacoch | Za zvolený rok zobrazí všetkých 12 mesiacov vrátane mesiacov bez vyšetrení. | PL/SQL `RECORD`, kolekcia, `BULK COLLECT`, `PIPE ROW`, `COUNT` |
+| 4 | Vyťaženosť veterinárov | Poradie podľa počtu vyšetrení za rok. Pri rovnakom počte majú veterinári rovnaké poradie. | `RANK`, `COUNT`, `COUNT(DISTINCT …)`, rozsah dátumov |
+| 5 | Posledné vyšetrenie zvieraťa v roku | Posledné vyšetrenie každého zvieraťa za vybraný rok. | `ROW_NUMBER`, `PARTITION BY`, metóda objektu `T_ZDRAVOTNY_STAV` |
+| 6 | Najčastejšie diagnózy podľa druhu | Tri najčastejšie diagnózy za rok pre každý druh zvieraťa. | `COUNT`, `ROW_NUMBER`, `PARTITION BY`, filter roka |
+| 7 | TOP 10 majiteľov podľa faktúr bez platby | Súčet faktúr splatných vo vybranom roku, ku ktorým nie je zaznamenaná žiadna platba. | `SUM`, `MIN`, `COUNT`, `ROW_NUMBER`, splatnosť a kontrola platieb |
+| 8 | Mesačné tržby a kĺzavý súčet | Počet platieb a tržby za každý mesiac vrátane kĺzavého súčtu za tri mesiace. | `SUM`, časové okno `ROWS BETWEEN 2 PRECEDING AND CURRENT ROW` |
+| 9 | Zvieratá podľa mesta a druhu | Počet zvierat a vlastníkov podľa druhu zvieraťa a mesta z objektu adresy. | Objekt `T_ADRESA`, `COUNT`, `COUNT(DISTINCT …)` |
+| 10 | Vek zvierat podľa druhu | Počet zvierat a minimálny, priemerný a maximálny vek v rokoch. | `MONTHS_BETWEEN`, `MIN`, `AVG`, `MAX` |
+| 11 | Predpisy podľa druhu zvieraťa | Počet predpisov so začiatkom liečby v zvolenom roku a ich priemerné trvanie. Priemer zahŕňa uzavreté intervaly vrátane prvého a posledného dňa. | `COUNT`, `AVG`, práca s intervalom dátumov |
+| 12 | Prílohy uložené v databáze | Fotografie a skeny s veľkosťou v bajtoch. Obsah môžete otvoriť z prehľadu. | `DBMS_LOB.GETLENGTH`, načítanie obsahu BLOB podľa ID |
+
+Fotografiu nahrajte cez formulár zvieraťa a sken cez formulár faktúry.
+V zozname zvierat sa zobrazí náhľad fotografie, v zozname faktúr odkaz na sken.
+Prehľad príloh zobrazuje veľkosť súboru a odkaz na obsah uložený v Oracle.
+Na overenie nahrajte napríklad jednu fotografiu PNG a jeden sken PDF.
+Prázdne BLOB hodnoty zo skriptu checkpointu sa v prehľade nezobrazujú.
 
 ## Struktura
 
@@ -49,7 +64,11 @@ V Oracle najprv spusti:
 ```sql
 @1CreateDbSchema.sql
 @2Checkpoint.sql
+@4Reports.sql
 ```
+
+
+### Analýza výkonnosti indexov
 
 Dopyt a indexy su v [3Index.sql](../DbScripts/3Index.sql). V testovacej
 scheme priprav aspon 100 000 faktur so suvisiacimi zaznamami. Dopyt spusti
@@ -59,8 +78,7 @@ a hned odstrania.
 
 ### Generovanie testovacich dat
 
-Generovanie spustaj iba v testovacej databaze. Po vytvoreni schemy a
-testovacich veterinarov (napr. pomocou `2Checkpoint.sql`)
+Generovanie spustaj iba v testovacej databaze. Po vytvoreni schemy
 spusti z korena repozitara v PowerShelli (potrebujes Python 3.10+):
 
 ```powershell
@@ -71,7 +89,12 @@ spusti z korena repozitara v PowerShelli (potrebujes Python 3.10+):
 Skript `setup.ps1` vytvori `generator\.venv` a nainstaluje zavislosti;
 existujuce prostredie pouzije bez prepisania.
 
-Parameter `-n` urcuje pocet novych faktur, predvolene 100000. Ku kazdemu
+Parameter `-n` urcuje pocet novych faktur, predvolene 100000. Vysetrenia sa
+rovnomerne rozdelia medzi roky 2025 a 2026. Pre jeden rok pouzi `--year 2025`
+alebo `--year 2026`. Generator doplna diagnozy podla druhu zvierata a rozne
+mesta majitelov. Kazda davka pridava vzorove predpisy. Fotku dostane kazde 900. zviera
+v celom behu generatora. PDF sken dostane kazda 5 000. faktura.
+Prilohy cita z `generator/resources` a uklada priamo do Oracle ako BLOB. Ku kazdemu
 zvieratu sa vytvori 1 az 10 vysetreni a ku kazdemu vysetreniu jedna faktura,
 preto vysledny pocet zvierat zavisi od nahodneho poctu vysetreni.
 Majitelia a ich osoby sa generuju automaticky; na kazdeho majitela pripada
@@ -86,19 +109,21 @@ mozno zadat cez `--env-file`.
 
 [Generator](../generator/generate_data.py) postupuje takto:
 
-1. Z databazy nacita existujucich veterinarov. Musi existovat aspon jeden.
+1. Z databazy nacita existujucich veterinarov a doplni ich do poctu 20.
 2. Vytvori osoby a majitelov tak, aby kazdy majitel mal 1 az 3 nove zvierata.
 3. Ku kazdemu zvieratu vytvori zdravotnu kartu a 1 az 10 vysetreni.
    Ku kazdemu vysetreniu vytvori jednu fakturu. Vysetrenia su z rokov
-   2023 az 2026; faktury su splatne o 7 az 30 kalendarnych dni neskor.
+   2025 a 2026; faktury su splatne o 7 az 30 kalendarnych dni neskor, aj v nasledujucom roku.
+   K prvej fakture a potom kazdej stej prida dve polozky, ktorych ceny spolu
+   tvoria celkovu sumu faktury.
    Ziskane databazove ID pouzije na prepojenie zaznamov.
 4. Priblizne pri 60 % faktur vytvori platbu v plnej sume. Ostatne faktury
    zostanu bez platby. Udaje su umele a cast z nich moze vyhovovat filtru
    reportu v `3Index.sql`.
 5. Zaznamy vklada po davkach najviac 1000, ale potvrdi ich az po dokonceni
    celeho generovania. Pri chybe pred potvrdenim sa nepotvrdene zmeny vratia.
-6. Po uspesnom potvrdeni vypise pocet novych riadkov v tabulkach OSOBA,
-   MAJITEL, ZVIERA, ZDRAVOTNA_KARTA, VYSETRENIE, FAKTURA a PLATBA.
+6. Po uspesnom potvrdeni vypise pocet novych riadkov, vzorovych predpisov,
+   fotografii a PDF skenov.
 
 #### Testy generatora
 
@@ -158,18 +183,3 @@ docker compose up --build
 
 Aplikacia bude dostupna na `http://localhost:8080`. Na zastavenie pouzi
 `Ctrl+C`; na odstranenie kontajnera spusti `docker compose down`.
-
-## EU Veterinary Product Database
-
-Formular predpisu vyhladava iba veterinárne lieky cez oficialnu EU Veterinary
-Product Database:
-
-```env
-VETERINARY_API_URL=https://medicines.health.europa.eu/veterinary/en/search-medicines/{query}
-```
-
-V URL sa `{query}` nahradi hladanym vyrazom. Backend k URL doplni parametre
-`keys`, `conjunction` a `_format=xlsx`, stiahne filtrovany XLSX export z EU
-Veterinary Product Database a vrati najviac 20 navrhov cez lokalny endpoint
-`/api/veterinarne-lieky`. Pri kratkom dotaze, pre ktory databaza nema
-priame vysledky, pouzije aj autocomplete databazy.

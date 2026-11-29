@@ -1,46 +1,48 @@
-<!DOCTYPE html><html xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><title>Predpis</title><link rel="stylesheet" href="/css/style.css"></head><body>
+<!DOCTYPE html><html xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><title>Predpis</title><link rel="stylesheet" href="/css/style.css"><script th:src="@{/js/record-lookup.js}" defer></script></head><body>
 <div th:replace="~{fragments :: header(${item == null ? 'Novy predpis' : 'Upravit predpis'})}"></div><main><div class="card"><form class="grid" method="post" th:action="${item == null} ? @{/predpisy} : @{/predpisy/{id}(id=${item.idPredpis})}">
-<div class="field"><label>Vysetrenie</label><select name="idVysetrenie" required><option th:each="o:${vysetrenia}" th:value="${o.id}" th:text="${o.label}" th:selected="${item != null and item.idVysetrenie == o.id}"></option></select></div><div class="field"><label>Nazov lieku</label><input id="nazovLieku" name="nazovLieku" required autocomplete="off" th:value="${item?.nazovLieku}"><div id="veterinarne-lieky-navrhy" class="autocomplete-results"></div></div>
+<div class="field"><div th:replace="~{fragments :: recordLookup('idVysetrenie', 'Vyšetrenie', @{/api/vyber/vysetrenia}, ${item?.idVysetrenie}, ${item?.vysetrenie})}"></div></div><div class="field"><label for="nazovLieku">Názov lieku</label><input id="nazovLieku" name="nazovLieku" required maxlength="100" autocomplete="off" th:attr="data-catalog=@{/api/veterinarne-lieky}" th:value="${item?.nazovLieku}"><div id="veterinarne-lieky-navrhy" class="autocomplete-results"></div></div>
 <div class="field"><label>Datum od</label><input type="date" name="datumOd" th:value="${item?.datumOd}"></div><div class="field"><label>Datum do</label><input type="date" name="datumDo" th:value="${item?.datumDo}"></div><div class="field full"><label>Poznamka</label><textarea name="poznamka" th:text="${item?.poznamka}"></textarea></div>
 <div class="form-actions"><button class="btn">Ulozit</button><a class="btn secondary" href="/predpisy">Spat</a></div></form></div></main>
 <script>
 const input = document.getElementById('nazovLieku');
 const results = document.getElementById('veterinarne-lieky-navrhy');
 let timer;
-let requestNumber = 0;
+let pending;
+
 input.addEventListener('input', () => {
     clearTimeout(timer);
-    const currentRequest = ++requestNumber;
+    pending?.abort();
+    results.replaceChildren();
     const query = input.value.trim();
-    if (query.length < 2) {
-        results.replaceChildren();
-        return;
-    }
+    if (query.length < 2) return;
+
     timer = setTimeout(async () => {
+        const request = new AbortController();
+        pending = request;
+        const url = new URL(input.dataset.catalog, document.baseURI);
+        url.searchParams.set('query', query);
         try {
-            const response = await fetch('/api/veterinarne-lieky?query=' + encodeURIComponent(query));
-            if (currentRequest !== requestNumber) return;
-            if (!response.ok) {
-                throw new Error('API error');
-            }
+            const response = await fetch(url, { signal: request.signal });
+            if (!response.ok) throw new Error('Catalog unavailable');
             const medicines = await response.json();
+            if (request.signal.aborted) return;
+
             results.replaceChildren(...medicines.map(medicine => {
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.className = 'autocomplete-result';
-                button.textContent = [medicine.name, medicine.strength, medicine.pharmaceuticalForm]
-                    .filter(Boolean).join(' - ');
+                button.textContent = medicine;
                 button.addEventListener('click', () => {
-                    input.value = medicine.name;
+                    input.value = medicine;
                     results.replaceChildren();
                 });
                 return button;
             }));
-            if (!medicines.length) {
-                results.textContent = 'Liek sa nenašiel.';
-            }
+            if (!medicines.length) results.textContent = 'Liek sa v katalógu nenašiel.';
         } catch (error) {
-            results.textContent = 'Databáza veterinárnych liekov momentálne nie je dostupná.';
+            if (!request.signal.aborted) {
+                results.textContent = 'Katalóg liekov na Obelixe je nedostupný. Názov môžeš zadať ručne.';
+            }
         }
     }, 250);
 });
