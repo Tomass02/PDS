@@ -51,6 +51,65 @@ V Oracle najprv spusti:
 @2Checkpoint.sql
 ```
 
+Dopyt a indexy su v [3Index.sql](../DbScripts/3Index.sql). V testovacej
+scheme priprav aspon 100 000 faktur so suvisiacimi zaznamami. Dopyt spusti
+pred vytvorenim indexov a potom znova s indexmi; prikazy `DROP INDEX` spusti
+po dokonceni merania. Pri spusteni celeho skriptu naraz sa indexy vytvoria
+a hned odstrania.
+
+### Generovanie testovacich dat
+
+Generovanie spustaj iba v testovacej databaze. Po vytvoreni schemy a
+testovacich veterinarov (napr. pomocou `2Checkpoint.sql`)
+spusti z korena repozitara v PowerShelli (potrebujes Python 3.10+):
+
+```powershell
+.\generator\setup.ps1
+.\generator\.venv\Scripts\python.exe generator\generate_data.py -n 100000 --seed 42
+```
+
+Skript `setup.ps1` vytvori `generator\.venv` a nainstaluje zavislosti;
+existujuce prostredie pouzije bez prepisania.
+
+Parameter `-n` urcuje pocet novych faktur, predvolene 100000. Ku kazdemu
+zvieratu sa vytvori 1 az 10 vysetreni a ku kazdemu vysetreniu jedna faktura,
+preto vysledny pocet zvierat zavisi od nahodneho poctu vysetreni.
+Majitelia a ich osoby sa generuju automaticky; na kazdeho majitela pripada
+1 az 3 zvierata. Volitelny `--seed` umoznuje zopakovat rovnake nahodne
+hodnoty pri rovnakom zozname veterinarov; databazove ID sa mozu lisit.
+Kazde spustenie pridava dalsie zaznamy, aj pri pouziti rovnakeho seedu.
+
+Pripojenie sa nacita zo suboru `veterina\.env` (pozri cast 2). Iny subor
+mozno zadat cez `--env-file`.
+
+#### Ako generator funguje
+
+[Generator](../generator/generate_data.py) postupuje takto:
+
+1. Z databazy nacita existujucich veterinarov. Musi existovat aspon jeden.
+2. Vytvori osoby a majitelov tak, aby kazdy majitel mal 1 az 3 nove zvierata.
+3. Ku kazdemu zvieratu vytvori zdravotnu kartu a 1 az 10 vysetreni.
+   Ku kazdemu vysetreniu vytvori jednu fakturu. Vysetrenia su z rokov
+   2023 az 2026; faktury su splatne o 7 az 30 kalendarnych dni neskor.
+   Ziskane databazove ID pouzije na prepojenie zaznamov.
+4. Priblizne pri 60 % faktur vytvori platbu v plnej sume. Ostatne faktury
+   zostanu bez platby. Udaje su umele a cast z nich moze vyhovovat filtru
+   reportu v `3Index.sql`.
+5. Zaznamy vklada po davkach najviac 1000, ale potvrdi ich az po dokonceni
+   celeho generovania. Pri chybe pred potvrdenim sa nepotvrdene zmeny vratia.
+6. Po uspesnom potvrdeni vypise pocet novych riadkov v tabulkach OSOBA,
+   MAJITEL, ZVIERA, ZDRAVOTNA_KARTA, VYSETRENIE, FAKTURA a PLATBA.
+
+#### Testy generatora
+
+Z korena repozitara:
+
+```powershell
+.\generator\.venv\Scripts\python.exe -m unittest discover -s generator -p test_generate_data.py -v
+```
+
+Testy pouzivaju simulovane databazove pripojenie a nezapisuju do Oracle.
+
 ## 2. Nastavenie pripojenia
 
 V koreni projektu skopiruj:
