@@ -17,13 +17,9 @@ BATCH_SIZE = 1000
 
 
 @dataclass(frozen=True)
-class GeneratedRecord:
-    owner_id: int
-    veterinarian_id: int
-    animal_name: str
-    species: str
-    birth_date: datetime
+class GeneratedExamination:
     examination_date: datetime
+    veterinarian_id: int
     temperature: Decimal
     heart_rate: int
     weight: Decimal
@@ -33,26 +29,49 @@ class GeneratedRecord:
     paid: bool
 
 
+@dataclass(frozen=True)
+class GeneratedAnimal:
+    owner_id: int
+    animal_name: str
+    species: str
+    birth_date: datetime
+    examinations: list[GeneratedExamination]
+
+
 class Generator:
     @staticmethod
-    def generate(rng: random.Random, owner_ids: list[int], veterinarian_ids: list[int]) -> GeneratedRecord:
-        examination_date = datetime(2023, 1, 1) + timedelta(
-            days=rng.randrange(1461), hours=rng.randrange(8, 18), minutes=rng.randrange(60)
-        )
-        return GeneratedRecord(
-            owner_id=rng.choice(owner_ids),
-            veterinarian_id=rng.choice(veterinarian_ids),
+    def generate(
+        rng: random.Random,
+        owner_id: int,
+        veterinarian_ids: list[int],
+        examination_count: int,
+    ) -> GeneratedAnimal:
+        birth_date = datetime(2018, 1, 1) + timedelta(days=rng.randrange(1096))
+        examinations = []
+        for _ in range(examination_count):
+            examination_date = datetime(2023, 1, 1) + timedelta(
+                days=rng.randrange(1461), hours=rng.randrange(8, 18), minutes=rng.randrange(60)
+            )
+            examinations.append(
+                GeneratedExamination(
+                    examination_date=examination_date,
+                    veterinarian_id=rng.choice(veterinarian_ids),
+                    temperature=Decimal(rng.randrange(370, 405)) / 10,
+                    heart_rate=rng.randrange(60, 181),
+                    weight=Decimal(rng.randrange(100, 5001)) / 100,
+                    severity=rng.choice(("Nizka", "Stredna", "Vysoka")),
+                    amount=Decimal(rng.randrange(1000, 50001)) / 100,
+                    due_date=examination_date.replace(hour=0, minute=0)
+                    + timedelta(days=rng.randrange(7, 31)),
+                    paid=rng.random() < 0.6,
+                )
+            )
+        return GeneratedAnimal(
+            owner_id=owner_id,
             animal_name=rng.choice(("Luna", "Max", "Bella", "Mia", "Rocky", "Boby")),
             species=rng.choice(("Pes", "Macka", "Kralik")),
-            birth_date=datetime(2018, 1, 1) + timedelta(days=rng.randrange(1096)),
-            examination_date=examination_date,
-            temperature=Decimal(rng.randrange(370, 405)) / 10,
-            heart_rate=rng.randrange(60, 181),
-            weight=Decimal(rng.randrange(100, 5001)) / 100,
-            severity=rng.choice(("Nizka", "Stredna", "Vysoka")),
-            amount=Decimal(rng.randrange(1000, 50001)) / 100,
-            due_date=examination_date.replace(hour=0, minute=0) + timedelta(days=rng.randrange(7, 31)),
-            paid=rng.random() < 0.6,
+            birth_date=birth_date,
+            examinations=examinations,
         )
 
 
@@ -64,16 +83,64 @@ def insert_returning(connection: oracledb.Connection, sql: str, rows: list[dict]
         return [ids.getvalue(index)[0] for index in range(len(rows))]
 
 
-def insert_batch(connection: oracledb.Connection, records: list[GeneratedRecord]) -> None:
+def insert_people(connection: oracledb.Connection, rows: list[dict]) -> list[int]:
+    sql = """INSERT INTO osoba (meno, priezvisko)
+             VALUES (:first_name, :last_name)
+             RETURNING id_osoba INTO :new_id"""
+    with connection.cursor() as cursor:
+        cursor.execute("SAVEPOINT generator_osoba")
+        while True:
+            try:
+                return insert_returning(connection, sql, rows)
+            except oracledb.IntegrityError as exc:
+                error = exc.args[0]
+                message = error.message.upper()
+                if error.code != 1 or not (
+                    ".OSOBA_PK)" in message or "(OSOBA_PK)" in message
+                ):
+                    raise
+                # Explicit seed IDs do not advance Oracle's identity sequence.
+                cursor.execute("ROLLBACK TO SAVEPOINT generator_osoba")
+
+
+def insert_owners(connection: oracledb.Connection, rng: random.Random, count: int) -> list[int]:
+    group_sizes = []
+    remaining = count
+    while remaining:
+        size = min(rng.randint(1, 3), remaining)
+        group_sizes.append(size)
+        remaining -= size
+
+    people = [
+        {"first_name": rng.choice(("Anna", "Jana", "Peter", "Martin", "Lucia", "Tomas")),
+         "last_name": rng.choice(("Novak", "Kovac", "Horvath", "Varga", "Toth", "Molnar"))}
+        for _ in group_sizes
+    ]
+    person_ids = insert_people(connection, people)
+    owner_ids = insert_returning(
+        connection,
+        """INSERT INTO majitel (id_osoba, adresa)
+           VALUES (:person_id, t_adresa(:street, :city, :postal_code, :country))
+           RETURNING id_majitel INTO :new_id""",
+        [
+            {"person_id": person_id, "street": f"Testovacia {rng.randint(1, 9999)}",
+             "city": "Zilina", "postal_code": "01001", "country": "Slovensko"}
+            for person_id in person_ids
+        ],
+    )
+    return [owner_id for owner_id, size in zip(owner_ids, group_sizes) for _ in range(size)]
+
+
+def insert_batch(connection: oracledb.Connection, animals: list[GeneratedAnimal]) -> None:
     animal_ids = insert_returning(
         connection,
         """INSERT INTO zviera (id_majitel, meno, druh, datum_narodenia)
            VALUES (:owner_id, :name, :species, :birth_date)
            RETURNING id_zviera INTO :new_id""",
         [
-            {"owner_id": record.owner_id, "name": record.animal_name,
-             "species": record.species, "birth_date": record.birth_date}
-            for record in records
+            {"owner_id": animal.owner_id, "name": animal.animal_name,
+             "species": animal.species, "birth_date": animal.birth_date}
+            for animal in animals
         ],
     )
     card_ids = insert_returning(
@@ -82,10 +149,15 @@ def insert_batch(connection: oracledb.Connection, records: list[GeneratedRecord]
            VALUES (:animal_id, :birth_date)
            RETURNING id_zdravotna_karta INTO :new_id""",
         [
-            {"animal_id": animal_id, "birth_date": record.birth_date}
-            for animal_id, record in zip(animal_ids, records)
+            {"animal_id": animal_id, "birth_date": animal.birth_date}
+            for animal_id, animal in zip(animal_ids, animals)
         ],
     )
+    examinations = [
+        {"card_id": card_id, "examination": examination}
+        for card_id, animal in zip(card_ids, animals)
+        for examination in animal.examinations
+    ]
     examination_ids = insert_returning(
         connection,
         """INSERT INTO vysetrenie
@@ -94,10 +166,13 @@ def insert_batch(connection: oracledb.Connection, records: list[GeneratedRecord]
                    t_zdravotny_stav(:temperature, :heart_rate, :weight, :severity))
            RETURNING id_vysetrenie INTO :new_id""",
         [
-            {"card_id": card_id, "veterinarian_id": record.veterinarian_id,
-             "exam_date": record.examination_date, "temperature": record.temperature,
-             "heart_rate": record.heart_rate, "weight": record.weight, "severity": record.severity}
-            for card_id, record in zip(card_ids, records)
+            {"card_id": row["card_id"], "veterinarian_id": row["examination"].veterinarian_id,
+             "exam_date": row["examination"].examination_date,
+             "temperature": row["examination"].temperature,
+             "heart_rate": row["examination"].heart_rate,
+             "weight": row["examination"].weight,
+             "severity": row["examination"].severity}
+            for row in examinations
         ],
     )
     invoice_ids = insert_returning(
@@ -107,15 +182,17 @@ def insert_batch(connection: oracledb.Connection, records: list[GeneratedRecord]
            VALUES (:exam_id, :amount, :issued, :due_date, :status)
            RETURNING id_faktura INTO :new_id""",
         [
-            {"exam_id": exam_id, "amount": record.amount, "issued": record.examination_date,
-             "due_date": record.due_date, "status": "UHRADENA" if record.paid else "NEUHRADENA"}
-            for exam_id, record in zip(examination_ids, records)
+            {"exam_id": exam_id, "amount": row["examination"].amount,
+             "issued": row["examination"].examination_date,
+             "due_date": row["examination"].due_date,
+             "status": "UHRADENA" if row["examination"].paid else "NEUHRADENA"}
+            for exam_id, row in zip(examination_ids, examinations)
         ],
     )
     payments = [
-        {"invoice_id": invoice_id, "payment_date": record.examination_date,
-         "amount": record.amount, "method": "KARTA"}
-        for invoice_id, record in zip(invoice_ids, records) if record.paid
+        {"invoice_id": invoice_id, "payment_date": row["examination"].examination_date,
+         "amount": row["examination"].amount, "method": "KARTA"}
+        for invoice_id, row in zip(invoice_ids, examinations) if row["examination"].paid
     ]
     if payments:
         with connection.cursor() as cursor:
@@ -126,23 +203,54 @@ def insert_batch(connection: oracledb.Connection, records: list[GeneratedRecord]
             )
 
 
-def populate(connection: oracledb.Connection, count: int, seed: int | None) -> None:
+def populate(connection: oracledb.Connection, count: int, seed: int | None) -> dict[str, int]:
     if count < 1:
         raise ValueError("Pocet zaznamov musi byt kladne cislo.")
     with connection.cursor() as cursor:
-        cursor.execute("SELECT id_majitel FROM majitel ORDER BY id_majitel")
-        owner_ids = [row[0] for row in cursor.fetchall()]
         cursor.execute("SELECT id_veterinar FROM veterinar ORDER BY id_veterinar")
         veterinarian_ids = [row[0] for row in cursor.fetchall()]
-    if not owner_ids or not veterinarian_ids:
-        raise ValueError("Databaza musi obsahovat aspon jedneho majitela a veterinara.")
+    if not veterinarian_ids:
+        raise ValueError("Databaza musi obsahovat aspon jedneho veterinara.")
 
     rng = random.Random(seed)
-    for offset in range(0, count, BATCH_SIZE):
-        size = min(BATCH_SIZE, count - offset)
-        records = [Generator.generate(rng, owner_ids, veterinarian_ids) for _ in range(size)]
-        insert_batch(connection, records)
+    generated_counts = {
+        "OSOBA": 0,
+        "MAJITEL": 0,
+        "ZVIERA": 0,
+        "ZDRAVOTNA_KARTA": 0,
+        "VYSETRENIE": 0,
+        "FAKTURA": 0,
+        "PLATBA": 0,
+    }
+    remaining = count
+    while remaining:
+        batch_invoice_count = min(BATCH_SIZE, remaining)
+        examination_counts = []
+        invoices_left = batch_invoice_count
+        while invoices_left:
+            examination_count = rng.randint(1, min(10, invoices_left))
+            examination_counts.append(examination_count)
+            invoices_left -= examination_count
+
+        owner_ids = insert_owners(connection, rng, len(examination_counts))
+        animals = [
+            Generator.generate(rng, owner_id, veterinarian_ids, examination_count)
+            for owner_id, examination_count in zip(owner_ids, examination_counts)
+        ]
+        insert_batch(connection, animals)
+        owner_count = len(set(owner_ids))
+        generated_counts["OSOBA"] += owner_count
+        generated_counts["MAJITEL"] += owner_count
+        generated_counts["ZVIERA"] += len(animals)
+        generated_counts["ZDRAVOTNA_KARTA"] += len(animals)
+        generated_counts["VYSETRENIE"] += batch_invoice_count
+        generated_counts["FAKTURA"] += batch_invoice_count
+        generated_counts["PLATBA"] += sum(
+            examination.paid for animal in animals for examination in animal.examinations
+        )
+        remaining -= batch_invoice_count
     connection.commit()
+    return generated_counts
 
 
 def connection_settings(env_file: Path) -> dict[str, str]:
@@ -176,17 +284,19 @@ def positive_int(value: str) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generovanie testovacich zaznamov do Oracle.")
-    parser.add_argument("-n", "--count", type=positive_int, default=1000, help="pocet faktur (default: 1000)")
+    parser.add_argument("-n", "--count", type=positive_int, default=100_000, help="pocet faktur (default: 100000)")
     parser.add_argument("--seed", type=int, help="seed pre opakovatelne generovanie")
     parser.add_argument("--env-file", type=Path, default=DEFAULT_ENV_FILE, help="cesta k suboru .env")
     args = parser.parse_args()
     try:
         with oracledb.connect(**connection_settings(args.env_file)) as connection:
-            populate(connection, args.count, args.seed)
+            generated_counts = populate(connection, args.count, args.seed)
     except (OSError, ValueError, oracledb.Error) as exc:
         print(f"Generovanie zlyhalo: {exc}", file=sys.stderr)
         return 1
-    print(f"Ulozenych faktur: {args.count}")
+    print("Vygenerovane zaznamy:")
+    for table, count in generated_counts.items():
+        print(f"{table}: {count}")
     return 0
 
 
