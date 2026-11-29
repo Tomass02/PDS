@@ -6,6 +6,7 @@ import sys
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
+from functools import lru_cache
 from pathlib import Path
 
 import oracledb
@@ -14,6 +15,20 @@ from dotenv import dotenv_values
 
 DEFAULT_ENV_FILE = Path(__file__).resolve().parent.parent / "veterina" / ".env"
 BATCH_SIZE = 1000
+PHOTO_INTERVAL = 900
+SCAN_INTERVAL = 5_000
+INVOICE_ITEM_INTERVAL = 100
+VETERINARIAN_COUNT = 20
+RESOURCES = Path(__file__).resolve().parent / "resources"
+PHOTO_PREFIXES = {"Pes": "pes", "Mačka": "macka", "Králik": "zajac"}
+DEFAULT_YEARS = (2025, 2026)
+DIAGNOSES = {
+    "Pes": ("Zápal ucha", "Kožná alergia", "Tráviace ťažkosti"),
+    "Mačka": ("Zápal ďasien", "Infekcia dýchacích ciest", "Tráviace ťažkosti"),
+    "Králik": ("Prerastené zuby", "Tráviace ťažkosti", "Zápal oka"),
+}
+CITIES = (("Žilina", "01001"), ("Martin", "03601"), ("Trenčín", "91101"),
+          ("Bratislava", "81101"), ("Košice", "04001"))
 
 
 @dataclass(frozen=True)
@@ -24,6 +39,7 @@ class GeneratedExamination:
     heart_rate: int
     weight: Decimal
     severity: str
+    diagnosis: str
     amount: Decimal
     due_date: datetime
     paid: bool
@@ -45,12 +61,18 @@ class Generator:
         owner_id: int,
         veterinarian_ids: list[int],
         examination_count: int,
+        years: list[int] | None = None,
     ) -> GeneratedAnimal:
         birth_date = datetime(2018, 1, 1) + timedelta(days=rng.randrange(1096))
+        species = rng.choice(tuple(DIAGNOSES))
         examinations = []
-        for _ in range(examination_count):
-            examination_date = datetime(2023, 1, 1) + timedelta(
-                days=rng.randrange(1461), hours=rng.randrange(8, 18), minutes=rng.randrange(60)
+        if years is None:
+            years = [rng.choice(DEFAULT_YEARS) for _ in range(examination_count)]
+        for year in years:
+            start = datetime(year, 1, 1)
+            days_in_year = (datetime(year + 1, 1, 1) - start).days
+            examination_date = start + timedelta(
+                days=rng.randrange(days_in_year), hours=rng.randrange(8, 18), minutes=rng.randrange(60)
             )
             examinations.append(
                 GeneratedExamination(
@@ -60,6 +82,7 @@ class Generator:
                     heart_rate=rng.randrange(60, 181),
                     weight=Decimal(rng.randrange(100, 5001)) / 100,
                     severity=rng.choice(("Nizka", "Stredna", "Vysoka")),
+                    diagnosis=rng.choice(DIAGNOSES[species]),
                     amount=Decimal(rng.randrange(1000, 50001)) / 100,
                     due_date=examination_date.replace(hour=0, minute=0)
                     + timedelta(days=rng.randrange(7, 31)),
@@ -69,7 +92,7 @@ class Generator:
         return GeneratedAnimal(
             owner_id=owner_id,
             animal_name=rng.choice(("Luna", "Max", "Bella", "Mia", "Rocky", "Boby")),
-            species=rng.choice(("Pes", "Macka", "Kralik")),
+            species=species,
             birth_date=birth_date,
             examinations=examinations,
         )
@@ -103,6 +126,34 @@ def insert_people(connection: oracledb.Connection, rows: list[dict]) -> list[int
                 cursor.execute("ROLLBACK TO SAVEPOINT generator_osoba")
 
 
+def ensure_veterinarians(connection: oracledb.Connection) -> tuple[list[int], int]:
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT id_veterinar FROM veterinar ORDER BY id_veterinar")
+        veterinarian_ids = [row[0] for row in cursor.fetchall()]
+
+    missing = VETERINARIAN_COUNT - len(veterinarian_ids)
+    if missing <= 0:
+        return veterinarian_ids, 0
+
+    people = [
+        {"first_name": first, "last_name": last}
+        for first in ("Eva", "Nina", "Daniel", "Matej", "Petra")
+        for last in ("Novak", "Kovac", "Sabol", "Urban")
+    ]
+    person_ids = insert_people(connection, people[:missing])
+    specialties = ("Chirurgia", "Dermatológia", "Stomatológia", "Interná medicína", "Všeobecná medicína")
+    new_ids = insert_returning(
+        connection,
+        """INSERT INTO veterinar (id_osoba, specializacia)
+           VALUES (:person_id, :specialty) RETURNING id_veterinar INTO :new_id""",
+        [
+            {"person_id": person_id, "specialty": specialties[index % len(specialties)]}
+            for index, person_id in enumerate(person_ids)
+        ],
+    )
+    return veterinarian_ids + new_ids, len(new_ids)
+
+
 def insert_owners(connection: oracledb.Connection, rng: random.Random, count: int) -> list[int]:
     group_sizes = []
     remaining = count
@@ -117,6 +168,7 @@ def insert_owners(connection: oracledb.Connection, rng: random.Random, count: in
         for _ in group_sizes
     ]
     person_ids = insert_people(connection, people)
+    addresses = [rng.choice(CITIES) for _ in person_ids]
     owner_ids = insert_returning(
         connection,
         """INSERT INTO majitel (id_osoba, adresa)
@@ -124,14 +176,30 @@ def insert_owners(connection: oracledb.Connection, rng: random.Random, count: in
            RETURNING id_majitel INTO :new_id""",
         [
             {"person_id": person_id, "street": f"Testovacia {rng.randint(1, 9999)}",
-             "city": "Zilina", "postal_code": "01001", "country": "Slovensko"}
-            for person_id in person_ids
+             "city": city, "postal_code": postal_code, "country": "Slovensko"}
+            for person_id, (city, postal_code) in zip(person_ids, addresses)
         ],
     )
     return [owner_id for owner_id, size in zip(owner_ids, group_sizes) for _ in range(size)]
 
 
-def insert_batch(connection: oracledb.Connection, animals: list[GeneratedAnimal]) -> None:
+@lru_cache(maxsize=12)
+def attachment(prefix: str, number: int, extension: str) -> bytes:
+    path = RESOURCES / f"{prefix}_{number}.{extension}"
+    data = path.read_bytes()
+    if extension == "pdf":
+        valid = data.startswith(b"%PDF-")
+    else:
+        valid = data.startswith(b"\xff\xd8\xff") or (
+            data.startswith(b"RIFF") and data[8:12] == b"WEBP"
+        )
+    if not valid:
+        raise ValueError(f"Neplatny format testovacieho suboru: {path}")
+    return data
+
+
+def insert_batch(connection: oracledb.Connection, animals: list[GeneratedAnimal],
+                 previous_animals: int, previous_invoices: int) -> tuple[int, int, int, int]:
     animal_ids = insert_returning(
         connection,
         """INSERT INTO zviera (id_majitel, meno, druh, datum_narodenia)
@@ -143,6 +211,23 @@ def insert_batch(connection: oracledb.Connection, animals: list[GeneratedAnimal]
             for animal in animals
         ],
     )
+    photo_start = (-previous_animals - 1) % PHOTO_INTERVAL
+    photos = [
+        {
+            "animal_id": animal_id,
+            "photo": attachment(PHOTO_PREFIXES[animal.species], 1 + (animal_id - 1) % 3, "jpg"),
+        }
+        for animal_id, animal in zip(animal_ids[photo_start::PHOTO_INTERVAL],
+                                     animals[photo_start::PHOTO_INTERVAL])
+    ]
+    if photos:
+        with connection.cursor() as cursor:
+            cursor.setinputsizes(photo=oracledb.DB_TYPE_BLOB)
+            cursor.executemany(
+                "UPDATE zviera SET fotografia = :photo WHERE id_zviera = :animal_id",
+                photos,
+            )
+
     card_ids = insert_returning(
         connection,
         """INSERT INTO zdravotna_karta (id_zviera, datum_zalozenia)
@@ -161,13 +246,14 @@ def insert_batch(connection: oracledb.Connection, animals: list[GeneratedAnimal]
     examination_ids = insert_returning(
         connection,
         """INSERT INTO vysetrenie
-           (id_zdravotna_karta, id_veterinar, datum_cas_vysetrenia, detaily_stavu)
-           VALUES (:card_id, :veterinarian_id, :exam_date,
+           (id_zdravotna_karta, id_veterinar, datum_cas_vysetrenia, diagnoza, detaily_stavu)
+           VALUES (:card_id, :veterinarian_id, :exam_date, :diagnosis,
                    t_zdravotny_stav(:temperature, :heart_rate, :weight, :severity))
            RETURNING id_vysetrenie INTO :new_id""",
         [
             {"card_id": row["card_id"], "veterinarian_id": row["examination"].veterinarian_id,
              "exam_date": row["examination"].examination_date,
+             "diagnosis": row["examination"].diagnosis,
              "temperature": row["examination"].temperature,
              "heart_rate": row["examination"].heart_rate,
              "weight": row["examination"].weight,
@@ -189,6 +275,62 @@ def insert_batch(connection: oracledb.Connection, animals: list[GeneratedAnimal]
             for exam_id, row in zip(examination_ids, examinations)
         ],
     )
+    prescriptions = []
+    invoice_items = []
+    scans = []
+    exams_by_year = {}
+    for invoice_position, (exam_id, invoice_id, row) in enumerate(
+        zip(examination_ids, invoice_ids, examinations), start=previous_invoices + 1
+    ):
+        examination = row["examination"]
+        starts = examination.examination_date.replace(hour=0, minute=0, second=0)
+        year = starts.year
+        position = exams_by_year.get(year, 0)
+        exams_by_year[year] = position + 1
+
+        if position % 10 == 0:
+            number = position // 10
+            prescriptions.append({
+                "exam_id": exam_id,
+                "medicine": f"Testovaci pripravok {'ABC'[number % 3]}",
+                "starts": starts,
+                "ends": starts + timedelta(days=2 + number % 8),
+            })
+        if (invoice_position - 1) % INVOICE_ITEM_INTERVAL == 0:
+            examination_fee = (examination.amount * Decimal("0.70")).quantize(Decimal("0.01"))
+            invoice_items.extend((
+                {"invoice_id": invoice_id, "name": "Veterinárne vyšetrenie", "price": examination_fee},
+                {"invoice_id": invoice_id, "name": "Diagnostický materiál",
+                 "price": examination.amount - examination_fee},
+            ))
+        if invoice_position % SCAN_INTERVAL == 0:
+            scans.append({
+                "invoice_id": invoice_id,
+                "scan": attachment("test", 1 + (invoice_id - 1) % 3, "pdf"),
+            })
+
+    with connection.cursor() as cursor:
+        cursor.executemany(
+            """INSERT INTO predpis (id_vysetrenie, nazov_lieku, datum_od, datum_do)
+               VALUES (:exam_id, :medicine, :starts, :ends)""",
+            prescriptions,
+        )
+    if invoice_items:
+        with connection.cursor() as cursor:
+            cursor.executemany(
+                """INSERT INTO polozka_faktury
+                   (id_faktura, nazov, mnozstvo, jednotkova_cena, sadzba_dph)
+                   VALUES (:invoice_id, :name, 1, :price, 0)""",
+                invoice_items,
+            )
+    if scans:
+        with connection.cursor() as cursor:
+            cursor.setinputsizes(scan=oracledb.DB_TYPE_BLOB)
+            cursor.executemany(
+                "UPDATE faktura SET scan_faktury = :scan WHERE id_faktura = :invoice_id",
+                scans,
+            )
+
     payments = [
         {"invoice_id": invoice_id, "payment_date": row["examination"].examination_date,
          "amount": row["examination"].amount, "method": "KARTA"}
@@ -201,26 +343,29 @@ def insert_batch(connection: oracledb.Connection, animals: list[GeneratedAnimal]
                    VALUES (:invoice_id, :payment_date, :amount, :method)""",
                 payments,
             )
+    return len(prescriptions), len(scans), len(photos), len(invoice_items)
 
 
-def populate(connection: oracledb.Connection, count: int, seed: int | None) -> dict[str, int]:
+def populate(connection: oracledb.Connection, count: int, seed: int | None,
+             years: tuple[int, ...] = DEFAULT_YEARS) -> dict[str, int]:
     if count < 1:
         raise ValueError("Pocet zaznamov musi byt kladne cislo.")
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT id_veterinar FROM veterinar ORDER BY id_veterinar")
-        veterinarian_ids = [row[0] for row in cursor.fetchall()]
-    if not veterinarian_ids:
-        raise ValueError("Databaza musi obsahovat aspon jedneho veterinara.")
+    veterinarian_ids, new_veterinarians = ensure_veterinarians(connection)
 
     rng = random.Random(seed)
     generated_counts = {
-        "OSOBA": 0,
+        "OSOBA": new_veterinarians,
+        "VETERINAR": new_veterinarians,
         "MAJITEL": 0,
         "ZVIERA": 0,
         "ZDRAVOTNA_KARTA": 0,
         "VYSETRENIE": 0,
         "FAKTURA": 0,
+        "POLOZKA_FAKTURY": 0,
         "PLATBA": 0,
+        "PREDPIS": 0,
+        "PDF_SKENY": 0,
+        "FOTOGRAFIE": 0,
     }
     remaining = count
     while remaining:
@@ -233,11 +378,24 @@ def populate(connection: oracledb.Connection, count: int, seed: int | None) -> d
             invoices_left -= examination_count
 
         owner_ids = insert_owners(connection, rng, len(examination_counts))
-        animals = [
-            Generator.generate(rng, owner_id, veterinarian_ids, examination_count)
-            for owner_id, examination_count in zip(owner_ids, examination_counts)
-        ]
-        insert_batch(connection, animals)
+        batch_years = [years[index % len(years)]
+                       for index in range(count - remaining, count - remaining + batch_invoice_count)]
+        rng.shuffle(batch_years)
+        animals = []
+        offset = 0
+        for owner_id, examination_count in zip(owner_ids, examination_counts):
+            end = offset + examination_count
+            animals.append(Generator.generate(
+                rng, owner_id, veterinarian_ids, examination_count, batch_years[offset:end]
+            ))
+            offset = end
+        prescriptions, scans, photos, invoice_items = insert_batch(
+            connection, animals, generated_counts["ZVIERA"], generated_counts["FAKTURA"]
+        )
+        generated_counts["PREDPIS"] += prescriptions
+        generated_counts["POLOZKA_FAKTURY"] += invoice_items
+        generated_counts["PDF_SKENY"] += scans
+        generated_counts["FOTOGRAFIE"] += photos
         owner_count = len(set(owner_ids))
         generated_counts["OSOBA"] += owner_count
         generated_counts["MAJITEL"] += owner_count
@@ -285,12 +443,15 @@ def positive_int(value: str) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generovanie testovacich zaznamov do Oracle.")
     parser.add_argument("-n", "--count", type=positive_int, default=100_000, help="pocet faktur (default: 100000)")
+    parser.add_argument("--year", type=int, choices=DEFAULT_YEARS,
+                        help="rok vysetreni (bez parametra: oba roky rovnomerne)")
     parser.add_argument("--seed", type=int, help="seed pre opakovatelne generovanie")
     parser.add_argument("--env-file", type=Path, default=DEFAULT_ENV_FILE, help="cesta k suboru .env")
     args = parser.parse_args()
     try:
         with oracledb.connect(**connection_settings(args.env_file)) as connection:
-            generated_counts = populate(connection, args.count, args.seed)
+            years = DEFAULT_YEARS if args.year is None else (args.year,)
+            generated_counts = populate(connection, args.count, args.seed, years)
     except (OSError, ValueError, oracledb.Error) as exc:
         print(f"Generovanie zlyhalo: {exc}", file=sys.stderr)
         return 1

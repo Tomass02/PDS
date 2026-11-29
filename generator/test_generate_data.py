@@ -42,8 +42,8 @@ class FakeCursor:
     def var(self, typ, arraysize):
         return FakeVariable()
 
-    def setinputsizes(self, *, new_id):
-        self.output = new_id
+    def setinputsizes(self, **types):
+        self.output = types.get("new_id")
 
     def executemany(self, sql, rows):
         self.connection.batches.append((sql, rows))
@@ -121,6 +121,8 @@ class GeneratorTests(unittest.TestCase):
 
         self.assertEqual(len(invoices), 1001)
         self.assertEqual(len(exams), len(invoices))
+        self.assertEqual(Counter(row["exam_date"].year for row, _ in exams), {2025: 501, 2026: 500})
+        self.assertTrue(all(row["diagnosis"] for row, _ in exams))
         self.assertEqual(len(cards), len(animals))
         inserted_counts = {
             table.upper(): sum(
@@ -128,9 +130,43 @@ class GeneratorTests(unittest.TestCase):
                 if f"INSERT INTO {table.upper()}" in sql.upper()
             )
             for table in ("osoba", "majitel", "zviera", "zdravotna_karta",
-                          "vysetrenie", "faktura", "platba")
+                          "vysetrenie", "faktura", "platba", "predpis", "veterinar", "polozka_faktury")
         }
+        scan_rows = [row for sql, rows, _ in connection.inserts
+                     if "SET scan_faktury" in sql for row in rows]
+        photo_rows = [row for sql, rows, _ in connection.inserts
+                      if "SET fotografia" in sql for row in rows]
+        inserted_counts["PDF_SKENY"] = len(scan_rows)
+        inserted_counts["FOTOGRAFIE"] = len(photo_rows)
         self.assertEqual(generated_counts, inserted_counts)
+        self.assertEqual(generated_counts["VETERINAR"], 18)
+        item_totals = Counter()
+        item_counts = Counter()
+        for sql, rows, _ in connection.inserts:
+            if "INSERT INTO polozka_faktury" in sql:
+                for row in rows:
+                    item_totals[row["invoice_id"]] += row["price"]
+                    item_counts[row["invoice_id"]] += 1
+        self.assertEqual(dict(item_totals), {invoice_id: row["amount"]
+                                            for row, invoice_id in invoices[::100]})
+        self.assertTrue(all(count == 2 for count in item_counts.values()))
+
+        species_by_animal = {animal_id: row["species"] for sql, rows, ids in connection.inserts
+                             if "INSERT INTO zviera" in sql for row, animal_id in zip(rows, ids)}
+        for row in photo_rows:
+            prefix = generate_data.PHOTO_PREFIXES[species_by_animal[row["animal_id"]]]
+            self.assertIn(row["photo"], [generate_data.attachment(prefix, n, "jpg") for n in (1, 2, 3)])
+        self.assertEqual(len(photo_rows), 0)
+        self.assertEqual(scan_rows, [])
+        self.assertTrue(all(row["scan"].startswith(b"%PDF-") for row in scan_rows))
+
+        exam_dates = {exam_id: row["exam_date"] for row, exam_id in exams}
+        prescriptions = [row for sql, rows, _ in connection.inserts
+                         if "INSERT INTO predpis" in sql for row in rows]
+        self.assertEqual({row["starts"].year for row in prescriptions}, {2025, 2026})
+        for row in prescriptions:
+            self.assertEqual(row["starts"].date(), exam_dates[row["exam_id"]].date())
+            self.assertGreater(row["ends"], row["starts"])
         card_ids_by_animal = {row["animal_id"]: card_id for row, card_id in cards}
         exam_counts_by_card = Counter(row["card_id"] for row, _ in exams)
         self.assertEqual(set(card_ids_by_animal.values()), set(exam_counts_by_card))
@@ -145,7 +181,7 @@ class GeneratorTests(unittest.TestCase):
         }
         self.assertEqual({row["invoice_id"]: row["amount"] for row in payments}, paid)
 
-    def test_100000_invoices_are_batched_and_missing_veterinarian(self):
+    def test_100000_invoices_are_batched(self):
         connection = FakeConnection()
         sizes = []
         next_owner_id = iter(range(1, 100001))
@@ -156,9 +192,9 @@ class GeneratorTests(unittest.TestCase):
         ), patch.object(
             generate_data,
             "insert_batch",
-            side_effect=lambda _, animals: sizes.append(
+            side_effect=lambda _, animals, _previous_animals, _previous_invoices: sizes.append(
                 sum(len(animal.examinations) for animal in animals)
-            ),
+            ) or (0, 0, 0, 0),
         ):
             generated_counts = generate_data.populate(connection, 100000, 42)
         self.assertEqual(sum(sizes), 100000)
@@ -166,17 +202,43 @@ class GeneratorTests(unittest.TestCase):
         self.assertTrue(connection.committed)
         self.assertEqual(generated_counts["VYSETRENIE"], 100000)
         self.assertEqual(generated_counts["FAKTURA"], 100000)
-        missing = FakeConnection(veterinarians=())
-        with self.assertRaisesRegex(ValueError, "veterinara"):
-            generate_data.populate(missing, 1, 42)
-        self.assertFalse(missing.committed)
+    def test_populates_empty_veterinarian_table(self):
+        connection = FakeConnection(veterinarians=())
+        counts = generate_data.populate(connection, 25, 42)
+        veterinarian_ids = {vet_id for sql, _, ids in connection.inserts
+                            if "INSERT INTO veterinar" in sql for vet_id in ids}
+        self.assertEqual(counts["VETERINAR"], 20)
+        self.assertEqual(len(veterinarian_ids), 20)
+        self.assertTrue(all(row["veterinarian_id"] in veterinarian_ids
+                            for sql, rows, _ in connection.inserts if "INSERT INTO vysetrenie" in sql
+                            for row in rows))
+        self.assertTrue(connection.committed)
+
+    def test_separate_attachment_intervals_across_batches(self):
+        connection = FakeConnection()
+        counts = generate_data.populate(connection, 65_000, 42)
+        animal_ids = [animal_id for sql, _, ids in connection.inserts if "INSERT INTO zviera" in sql
+                      for animal_id in ids]
+        photo_ids = [row["animal_id"] for sql, rows, _ in connection.inserts
+                     if "SET fotografia" in sql for row in rows]
+        self.assertGreaterEqual(len(animal_ids), 10_000)
+        self.assertEqual(photo_ids, animal_ids[899::900])
+        self.assertEqual(counts["PDF_SKENY"], 13)
+
+    def test_generation_for_a_single_year(self):
+        connection = FakeConnection()
+        generate_data.populate(connection, 25, 42, (2026,))
+        dates = [row["exam_date"] for sql, rows, _ in connection.inserts
+                 if "INSERT INTO vysetrenie" in sql for row in rows]
+        self.assertEqual(len(dates), 25)
+        self.assertTrue(all(date.year == 2026 for date in dates))
 
     def test_batch_failure_does_not_commit(self):
         connection = FakeConnection()
         with patch.object(
             generate_data, "insert_owners", side_effect=lambda _, __, count: list(range(count))
         ), patch.object(
-            generate_data, "insert_batch", side_effect=[None, RuntimeError("insert failed")]
+            generate_data, "insert_batch", side_effect=[(0, 0, 0, 0), RuntimeError("insert failed")]
         ):
             with self.assertRaisesRegex(RuntimeError, "insert failed"):
                 generate_data.populate(connection, 1001, 42)
