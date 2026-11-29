@@ -2,7 +2,6 @@ package sk.uniza.veterina.repository;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
-import sk.uniza.veterina.model.OptionItem;
 import sk.uniza.veterina.model.Veterinar;
 
 import java.util.List;
@@ -17,17 +16,11 @@ public class VeterinarRepository {
         FROM veterinar v JOIN osoba o ON o.id_osoba=v.id_osoba
         """;
 
-    public List<Veterinar> findAll() {
-        return jdbc.query(BASE + " ORDER BY v.id_veterinar", (rs, n) -> new Veterinar(rs.getLong("id_veterinar"), rs.getLong("id_osoba"), rs.getString("osoba"), rs.getString("specializacia")));
+    public List<Veterinar> findPage(long offset) {
+        return jdbc.query(BASE + " ORDER BY v.id_veterinar OFFSET ? ROWS FETCH NEXT 51 ROWS ONLY", (rs, n) -> new Veterinar(rs.getLong("id_veterinar"), rs.getLong("id_osoba"), rs.getString("osoba"), rs.getString("specializacia")), offset);
     }
     public Veterinar findById(Long id) {
         return jdbc.queryForObject(BASE + " WHERE v.id_veterinar=?", (rs, n) -> new Veterinar(rs.getLong("id_veterinar"), rs.getLong("id_osoba"), rs.getString("osoba"), rs.getString("specializacia")), id);
-    }
-    public List<OptionItem> options() {
-        return jdbc.query("""
-            SELECT v.id_veterinar, o.meno || ' ' || o.priezvisko || ' - ' || v.specializacia label
-            FROM veterinar v JOIN osoba o ON o.id_osoba=v.id_osoba ORDER BY o.priezvisko, o.meno
-            """, (rs, n) -> new OptionItem(rs.getLong("id_veterinar"), rs.getString("label")));
     }
     public void insert(Long idOsoba, String specializacia) {
         jdbc.update("INSERT INTO veterinar (id_osoba, specializacia) VALUES (?,?)", idOsoba, specializacia);

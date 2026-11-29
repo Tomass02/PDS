@@ -2,7 +2,6 @@ package sk.uniza.veterina.repository;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
-import sk.uniza.veterina.model.OptionItem;
 import sk.uniza.veterina.model.ZdravotnaKarta;
 
 import java.sql.Date;
@@ -19,20 +18,14 @@ public class ZdravotnaKartaRepository {
         FROM zdravotna_karta zk JOIN zviera z ON z.id_zviera=zk.id_zviera
         """;
 
-    public List<ZdravotnaKarta> findAll() {
-        return jdbc.query(BASE + " ORDER BY zk.id_zdravotna_karta", (rs, n) -> map(rs));
+    public List<ZdravotnaKarta> findPage(long offset) {
+        return jdbc.query(BASE + " ORDER BY zk.id_zdravotna_karta OFFSET ? ROWS FETCH NEXT 51 ROWS ONLY", (rs, n) -> map(rs), offset);
     }
     public ZdravotnaKarta findById(Long id) {
         return jdbc.queryForObject(BASE + " WHERE zk.id_zdravotna_karta=?", (rs, n) -> map(rs), id);
     }
     private ZdravotnaKarta map(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new ZdravotnaKarta(rs.getLong("id_zdravotna_karta"), rs.getLong("id_zviera"), rs.getString("zviera"), rs.getDate("datum_zalozenia").toLocalDate(), rs.getString("poznamka"));
-    }
-    public List<OptionItem> options() {
-        return jdbc.query("""
-            SELECT zk.id_zdravotna_karta, z.meno || ' - karta #' || zk.id_zdravotna_karta label
-            FROM zdravotna_karta zk JOIN zviera z ON z.id_zviera=zk.id_zviera ORDER BY z.meno
-            """, (rs, n) -> new OptionItem(rs.getLong("id_zdravotna_karta"), rs.getString("label")));
     }
     public void insert(Long idZviera, LocalDate datum, String poznamka) {
         jdbc.update("INSERT INTO zdravotna_karta (id_zviera, datum_zalozenia, poznamka) VALUES (?,?,?)", idZviera, Date.valueOf(datum), poznamka);

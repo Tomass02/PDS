@@ -3,7 +3,6 @@ package sk.uniza.veterina.repository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import sk.uniza.veterina.model.Majitel;
-import sk.uniza.veterina.model.OptionItem;
 
 import java.util.List;
 
@@ -20,8 +19,8 @@ public class MajitelRepository {
         FROM majitel m JOIN osoba o ON o.id_osoba = m.id_osoba
         """;
 
-    public List<Majitel> findAll() {
-        return jdbc.query(BASE + " ORDER BY m.id_majitel", (rs, n) -> map(rs));
+    public List<Majitel> findPage(long offset) {
+        return jdbc.query(BASE + " ORDER BY m.id_majitel OFFSET ? ROWS FETCH NEXT 51 ROWS ONLY", (rs, n) -> map(rs), offset);
     }
 
     public Majitel findById(Long id) {
@@ -33,14 +32,6 @@ public class MajitelRepository {
                 rs.getString("ulica"), rs.getString("mesto"), rs.getString("psc"), rs.getString("stat"));
     }
 
-    public List<OptionItem> options() {
-        return jdbc.query("""
-            SELECT m.id_majitel,
-                   o.meno || ' ' || o.priezvisko || ' (#' || m.id_majitel || ')' label
-            FROM majitel m JOIN osoba o ON o.id_osoba=m.id_osoba
-            ORDER BY o.priezvisko, o.meno
-            """, (rs, n) -> new OptionItem(rs.getLong("id_majitel"), rs.getString("label")));
-    }
 
     public void insert(Long idOsoba, String ulica, String mesto, String psc, String stat) {
         jdbc.update("INSERT INTO majitel (id_osoba, adresa) VALUES (?, t_adresa(?,?,?,?))", idOsoba, ulica, mesto, psc, stat);

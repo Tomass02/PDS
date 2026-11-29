@@ -2,7 +2,6 @@ package sk.uniza.veterina.repository;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
-import sk.uniza.veterina.model.OptionItem;
 import sk.uniza.veterina.model.Zviera;
 
 import java.io.ByteArrayInputStream;
@@ -20,24 +19,20 @@ public class ZvieraRepository {
         SELECT z.id_zviera, z.id_majitel,
                o.meno || ' ' || o.priezvisko majitel,
                z.meno, z.druh, z.datum_narodenia, z.plemeno,
-               CASE WHEN z.fotografia IS NULL THEN 0 ELSE 1 END ma_fotografiu
+               CASE WHEN DBMS_LOB.GETLENGTH(z.fotografia) > 0 THEN 1 ELSE 0 END ma_fotografiu
         FROM zviera z
         JOIN majitel m ON m.id_majitel=z.id_majitel
         JOIN osoba o ON o.id_osoba=m.id_osoba
         """;
 
-    public List<Zviera> findAll() {
-        return jdbc.query(BASE + " ORDER BY z.id_zviera", (rs, n) -> map(rs));
+    public List<Zviera> findPage(long offset) {
+        return jdbc.query(BASE + " ORDER BY z.id_zviera OFFSET ? ROWS FETCH NEXT 51 ROWS ONLY", (rs, n) -> map(rs), offset);
     }
     public Zviera findById(Long id) {
         return jdbc.queryForObject(BASE + " WHERE z.id_zviera=?", (rs, n) -> map(rs), id);
     }
     private Zviera map(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new Zviera(rs.getLong("id_zviera"), rs.getLong("id_majitel"), rs.getString("majitel"), rs.getString("meno"), rs.getString("druh"), rs.getDate("datum_narodenia").toLocalDate(), rs.getString("plemeno"), rs.getInt("ma_fotografiu") == 1);
-    }
-    public List<OptionItem> options() {
-        return jdbc.query("SELECT id_zviera, meno || ' (' || druh || ')' label FROM zviera ORDER BY meno",
-                (rs, n) -> new OptionItem(rs.getLong("id_zviera"), rs.getString("label")));
     }
     public void insert(Long idMajitel, String meno, String druh, LocalDate datum, String plemeno, byte[] foto) {
         jdbc.update(conn -> {
@@ -62,5 +57,10 @@ public class ZvieraRepository {
                     idMajitel, meno, druh, Date.valueOf(datum), plemeno, id);
         }
     }
+    public byte[] findPhoto(Long id) {
+        return jdbc.query("SELECT fotografia FROM zviera WHERE id_zviera=?",
+                rs -> rs.next() ? rs.getBytes(1) : null, id);
+    }
+
     public void delete(Long id) { jdbc.update("DELETE FROM zviera WHERE id_zviera=?", id); }
 }

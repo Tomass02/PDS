@@ -3,7 +3,6 @@ package sk.uniza.veterina.repository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import sk.uniza.veterina.model.Faktura;
-import sk.uniza.veterina.model.OptionItem;
 
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
@@ -21,20 +20,16 @@ public class FakturaRepository {
         SELECT f.id_faktura, f.id_vysetrenie,
                'Vysetrenie #' || f.id_vysetrenie vysetrenie,
                f.suma_celkom, f.datum_vystavenia, f.datum_splatnosti, f.stav_uhrady,
-               CASE WHEN f.scan_faktury IS NULL THEN 0 ELSE 1 END ma_scan
+               CASE WHEN DBMS_LOB.GETLENGTH(f.scan_faktury) > 0 THEN 1 ELSE 0 END ma_scan
         FROM faktura f
         """;
 
-    public List<Faktura> findAll() { return jdbc.query(BASE + " ORDER BY f.id_faktura", (rs, n) -> map(rs)); }
+    public List<Faktura> findPage(long offset) { return jdbc.query(BASE + " ORDER BY f.id_faktura OFFSET ? ROWS FETCH NEXT 51 ROWS ONLY", (rs, n) -> map(rs), offset); }
     public Faktura findById(Long id) { return jdbc.queryForObject(BASE + " WHERE f.id_faktura=?", (rs, n) -> map(rs), id); }
     private Faktura map(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new Faktura(rs.getLong("id_faktura"), rs.getLong("id_vysetrenie"), rs.getString("vysetrenie"),
                 rs.getBigDecimal("suma_celkom"), rs.getDate("datum_vystavenia").toLocalDate(),
                 rs.getDate("datum_splatnosti").toLocalDate(), rs.getString("stav_uhrady"), rs.getInt("ma_scan") == 1);
-    }
-    public List<OptionItem> options() {
-        return jdbc.query("SELECT id_faktura, 'Faktura #' || id_faktura || ' - ' || TO_CHAR(suma_celkom, 'FM9999990D00') || ' EUR' label FROM faktura ORDER BY id_faktura DESC",
-                (rs, n) -> new OptionItem(rs.getLong("id_faktura"), rs.getString("label")));
     }
     public void insert(Long idVysetrenie, BigDecimal suma, LocalDate vystavenie, LocalDate splatnost, String stav, byte[] scan) {
         jdbc.update(conn -> {
@@ -59,5 +54,10 @@ public class FakturaRepository {
                     idVysetrenie, suma, Date.valueOf(vystavenie), Date.valueOf(splatnost), stav, id);
         }
     }
+    public byte[] findScan(Long id) {
+        return jdbc.query("SELECT scan_faktury FROM faktura WHERE id_faktura=?",
+                rs -> rs.next() ? rs.getBytes(1) : null, id);
+    }
+
     public void delete(Long id) { jdbc.update("DELETE FROM faktura WHERE id_faktura=?", id); }
 }

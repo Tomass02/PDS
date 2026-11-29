@@ -3,7 +3,6 @@ package sk.uniza.veterina.repository;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
-import sk.uniza.veterina.model.OptionItem;
 import sk.uniza.veterina.model.Vysetrenie;
 
 import java.math.BigDecimal;
@@ -34,9 +33,9 @@ public class VysetrenieRepository {
         JOIN osoba o ON o.id_osoba=vet.id_osoba
         """;
 
-    public List<Vysetrenie> findAll() {
-        return jdbc.query(BASE + " ORDER BY v.datum_cas_vysetrenia DESC",
-                (rs, n) -> map(rs));
+    public List<Vysetrenie> findPage(long offset) {
+        return jdbc.query(BASE + " ORDER BY v.datum_cas_vysetrenia DESC, v.id_vysetrenie DESC OFFSET ? ROWS FETCH NEXT 51 ROWS ONLY",
+                (rs, n) -> map(rs), offset);
     }
 
     public Vysetrenie findById(Long id) {
@@ -65,19 +64,6 @@ public class VysetrenieRepository {
         );
     }
 
-    public List<OptionItem> options() {
-        return jdbc.query("""
-            SELECT v.id_vysetrenie,
-                   z.meno || ' - ' || TO_CHAR(v.datum_cas_vysetrenia, 'YYYY-MM-DD HH24:MI') || ' (#' || v.id_vysetrenie || ')' label
-            FROM vysetrenie v
-            JOIN zdravotna_karta zk ON zk.id_zdravotna_karta=v.id_zdravotna_karta
-            JOIN zviera z ON z.id_zviera=zk.id_zviera
-            ORDER BY v.datum_cas_vysetrenia DESC
-            """, (rs, n) -> new OptionItem(
-                rs.getLong("id_vysetrenie"),
-                rs.getString("label")
-            ));
-    }
 
     public void insert(Long idKarta, Long idVeterinar, LocalDateTime datumCas,
                        String diagnoza, String popisLiecby,
