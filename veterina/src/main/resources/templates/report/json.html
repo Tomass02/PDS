@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="sk" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>2. Zvieratá a majitelia v JSON</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div th:replace="~{fragments :: header('2. Zvieratá a majitelia v JSON')}"></div>
+<main>
+    <p><a th:href="@{/report}">Všetky výstupy</a></p>
+    <p><a th:href="@{/report/json}">Otvoriť samotný JSON</a></p>
+    <iframe th:src="@{/report/json}" title="Zvieratá a majitelia v JSON"
+            style="width:100%; min-height:65vh; border:0"></iframe>
+</main>
+</body>
+</html>

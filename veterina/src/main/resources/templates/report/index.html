@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="sk" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"><title>Výstupy</title><link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div th:replace="~{fragments :: header('Výstupy')}"></div>
+<main>
+    <ol>
+        <li><a th:href="@{/report/object}">Zdravotný stav a rizikový index</a>
+            <p>Atribúty zdravotného stavu, výpočet rizika a triedenie objektov.</p></li>
+        <li><a th:href="@{/report/json-view}">Zvieratá a majitelia v JSON</a>
+            <p>Zoznam zvierat s údajmi o majiteľoch v strojovo čitateľnom formáte.</p></li>
+        <li th:each="report : ${reports}">
+            <a th:href="@{/report/stat/{id}(id=${report.id})}" th:text="${report.title}"></a>
+            <p th:text="${report.description}"></p>
+        </li>
+    </ol>
+</main>
+</body>
+</html>

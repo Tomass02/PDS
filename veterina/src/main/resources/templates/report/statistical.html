@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="sk" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"><title th:text="|${reportNumber}. ${report.title}|"></title><link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div th:replace="~{fragments :: header(|${reportNumber}. ${report.title}|)}"></div>
+<main>
+    <p><a th:href="@{/report}">Všetky výstupy</a></p>
+    <p th:text="${report.description}"></p>
+    <form th:if="${report.yearly}" method="get" th:action="@{/report/stat/{id}(id=${report.id})}">
+        <label for="year">Rok</label>
+        <select id="year" name="year" style="width:auto">
+            <option th:if="${year < firstPickerYear or year > lastPickerYear}"
+                    th:value="${year}" th:text="${year}" selected></option>
+            <option th:each="optionYear : ${#numbers.sequence(lastPickerYear, firstPickerYear, -1)}"
+                    th:value="${optionYear}" th:text="${optionYear}"
+                    th:selected="${optionYear == year}"></option>
+        </select>
+        <button class="btn">Zobraziť</button>
+    </form>
+    <p th:if="${items.isEmpty()}">Pre tento výstup nie sú dostupné údaje.</p>
+    <p th:if="${report.id != 'prilohy' and items.size() == 50}">Zobrazuje sa prvých 50 výsledkov.</p>
+    <div class="table-wrap" th:unless="${items.isEmpty()}">
+        <table>
+            <thead><tr><th scope="col" th:each="column : ${report.columns}" th:text="${column}"></th></tr></thead>
+            <tbody>
+            <tr th:each="row : ${items}">
+                <td th:each="cell, position : ${row}">
+                    <div th:if="${report.id == 'prilohy' and position.last}">
+                        <div th:if="${row[0] == 'Fotografia'}">
+                            <div th:replace="~{fragments :: photoPreview(@{${cell}}, ${'Fotografia zvieraťa ' + row[2]})}"></div>
+                        </div>
+                        <div th:unless="${row[0] == 'Fotografia'}">
+                            <div th:replace="~{fragments :: scanPreview(@{${cell}}, ${row[2]})}"></div>
+                        </div>
+                    </div>
+                    <span th:unless="${report.id == 'prilohy' and position.last}"
+                          th:text="${cell == null ? '—' : cell}"></span>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+    <div th:if="${report.id == 'prilohy'}">
+        <div th:replace="~{fragments :: pagination}"></div>
+    </div>
+</main>
+</body>
+</html>
