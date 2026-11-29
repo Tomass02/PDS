@@ -19,7 +19,7 @@ public class PlatbaRepository {
                p.datum_cas_platby, p.suma, p.sposob_platby, p.variabilny_symbol
         FROM platba p
         """;
-    public List<Platba> findAll() { return jdbc.query(BASE + " ORDER BY p.datum_cas_platby DESC", (rs, n) -> map(rs)); }
+    public List<Platba> findPage(long offset) { return jdbc.query(BASE + " ORDER BY p.datum_cas_platby DESC, p.id_platba DESC OFFSET ? ROWS FETCH NEXT 51 ROWS ONLY", (rs, n) -> map(rs), offset); }
     public Platba findById(Long id) { return jdbc.queryForObject(BASE + " WHERE p.id_platba=?", (rs, n) -> map(rs), id); }
     private Platba map(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new Platba(rs.getLong("id_platba"), rs.getLong("id_faktura"), rs.getString("faktura"),

@@ -17,7 +17,7 @@ public class PolozkaFakturyRepository {
                p.nazov, p.mnozstvo, p.jednotkova_cena, p.sadzba_dph
         FROM polozka_faktury p
         """;
-    public List<PolozkaFaktury> findAll() { return jdbc.query(BASE + " ORDER BY p.id_polozka_faktury", (rs, n) -> map(rs)); }
+    public List<PolozkaFaktury> findPage(long offset) { return jdbc.query(BASE + " ORDER BY p.id_polozka_faktury OFFSET ? ROWS FETCH NEXT 51 ROWS ONLY", (rs, n) -> map(rs), offset); }
     public PolozkaFaktury findById(Long id) { return jdbc.queryForObject(BASE + " WHERE p.id_polozka_faktury=?", (rs, n) -> map(rs), id); }
     private PolozkaFaktury map(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new PolozkaFaktury(rs.getLong("id_polozka_faktury"), rs.getLong("id_faktura"), rs.getString("faktura"),

@@ -18,7 +18,7 @@ public class PredpisRepository {
                p.nazov_lieku, p.datum_od, p.datum_do, p.poznamka
         FROM predpis p
         """;
-    public List<Predpis> findAll() { return jdbc.query(BASE + " ORDER BY p.id_predpis", (rs, n) -> map(rs)); }
+    public List<Predpis> findPage(long offset) { return jdbc.query(BASE + " ORDER BY p.id_predpis OFFSET ? ROWS FETCH NEXT 51 ROWS ONLY", (rs, n) -> map(rs), offset); }
     public Predpis findById(Long id) { return jdbc.queryForObject(BASE + " WHERE p.id_predpis=?", (rs, n) -> map(rs), id); }
     private Predpis map(java.sql.ResultSet rs) throws java.sql.SQLException {
         Date od = rs.getDate("datum_od"); Date doD = rs.getDate("datum_do");

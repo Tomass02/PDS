@@ -13,7 +13,10 @@ public class OsobaController {
     private final OsobaRepository repo;
     public OsobaController(OsobaRepository repo) { this.repo = repo; }
 
-    @GetMapping public String list(Model m) { m.addAttribute("items", repo.findAll()); return "osoba/list"; }
+    @GetMapping
+    public String list(@RequestParam(defaultValue = "1") int page, Model model) {
+        return CrudPagination.list(model, page, repo::findPage, "osoba/list");
+    }
     @GetMapping("/new") public String createForm() { return "osoba/form"; }
     @PostMapping public String create(@RequestParam String meno, @RequestParam String priezvisko,
                                       @RequestParam(required=false) String telefon, @RequestParam(required=false) String email) {
