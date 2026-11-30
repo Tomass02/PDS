@@ -28,6 +28,11 @@ class t_zdravotny_stav_nt <<nested table>> {
   TYPE t_zdravotny_stav_nt AS TABLE OF t_zdravotny_stav
 }
 
+note top of t_zdravotny_stav_nt
+  Zatiaľ nie je definovaný v 1CreateDbSchema.sql.
+  Doplniť pred použitím v PL/SQL reportoch.
+end note
+
 entity OSOBA {
   id_osoba    : NUMBER <<PK>> NN
   --
@@ -65,7 +70,7 @@ entity VETERINAR {
 entity ZDRAVOTNA_KARTA {
   id_zdravotna_karta : NUMBER <<PK>>    NN
   --
-  id_zviera          : NUMBER <<FK>>    NN
+  id_zviera          : NUMBER <<FK, UQ>> NN
   datum_zalozenia    : DATE           NN
   poznamka           : VARCHAR2(200)
 }
@@ -77,14 +82,14 @@ entity VYSETRENIE {
   id_veterinar           : NUMBER <<FK>>                NN
   datum_cas_vysetrenia   : TIMESTAMP                  NN
   diagnoza               : VARCHAR2(500)
-  popis_liecby           : varchar2(500)
+  popis_liecby           : VARCHAR2(500)
   detaily_stavu          : t_zdravotny_stav <<OBJECT>>  NN
 }
 
 entity FAKTURA {
   id_faktura        : NUMBER <<PK>> NN
   --
-  id_vysetrenie     : NUMBER <<FK>> NN
+  id_vysetrenie     : NUMBER <<FK, UQ>> NN
   suma_celkom       : NUMBER(10,2) NN
   datum_vystavenia  : DATE NN
   datum_splatnosti  : DATE NN
@@ -119,7 +124,13 @@ entity PREDPIS {
   nazov_lieku       : VARCHAR2(100) NN
   datum_od          : DATE
   datum_do          : DATE
-  poznamka          : VARCHAR(200)
+  poznamka          : VARCHAR2(200)
+}
+
+entity LIEK <<remote, Obelix>> {
+  id_liek           : NUMBER <<PK>> NN
+  --
+  nazov_lieku       : VARCHAR2(100) <<UQ>> NN
 }
 
 OSOBA ||--o| MAJITEL : "údaje majiteľa"
@@ -133,6 +144,7 @@ VYSETRENIE ||--o| FAKTURA : "generuje"
 FAKTURA ||--|{ POLOZKA_FAKTURY : "obsahuje"
 FAKTURA ||--o{ PLATBA : "uhrádza sa platbami"
 VYSETRENIE ||--o{ PREDPIS : "obsahuje predpisy"
+PREDPIS ..> LIEK : "nazov_lieku cez liek_obelix_link (bez FK)"
 
 note bottom of ZDRAVOTNA_KARTA
   Každé zviera musí mať práve jednu zdravotnú kartu.
@@ -149,10 +161,21 @@ note bottom of FAKTURA
 end note
 
 note bottom of VYSETRENIE
-  Navrhované indexy: (id_zdravotna_karta, datum_cas_vysetrenia),
-  (id_veterinar, datum_cas_vysetrenia),
+  Indexy (podľa 1CreateDbSchema.sql):
+  ZVIERA(id_majitel),
+  VYSETRENIE(id_zdravotna_karta, datum_cas_vysetrenia),
+  VYSETRENIE(id_veterinar, datum_cas_vysetrenia),
   FAKTURA(stav_uhrady, datum_splatnosti),
-  PLATBA(datum_cas_platby).
+  POLOZKA_FAKTURY(id_faktura),
+  PLATBA(id_faktura), PLATBA(datum_cas_platby),
+  PREDPIS(id_vysetrenie).
+end note
+
+note bottom of LIEK
+  Tabuľka je v schéme Obelix, nie v lokálnej DB.
+  Lokálne sa k nej pristupuje cez DB link liek_obelix_link.
+  Predpis ukladá názov lieku ako text, takže FK nevzniká.
+  Vzťah je len logický a nie je vynucovaný constraintom.
 end note
 
 note bottom of VYSETRENIE

@@ -59,7 +59,10 @@ src/main/resources/
 
 ## 1. Databaza
 
-V Oracle najprv spusti:
+V Obelixe najprv spusti `DbScripts/0CreateLiekOnObelix.sql` pod svojim uctom. Tabulka `LIEK` sa vytvori v tvojej schéme.
+Link `liek_obelix_link` pouziva prihlasenie aplikacie, takze pouzivatel a heslo musia byt rovnake ako v `.env` (`DB_USER`, `DB_PASSWORD`).
+
+V Oracle (lokalna schema) potom spusti:
 
 ```sql
 @1CreateDbSchema.sql

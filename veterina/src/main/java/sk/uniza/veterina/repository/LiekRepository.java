@@ -15,7 +15,7 @@ public class LiekRepository {
     public List<String> search(String term) {
         return jdbc.queryForList("""
                 SELECT nazov_lieku
-                FROM HODAS28.liek@liek_obelix_link
+                FROM liek@liek_obelix_link
                 WHERE INSTR(
                     TRANSLATE(UPPER(nazov_lieku), 'ÁÄČĎÉÍĹĽŇÓÔŔŠŤÚÝŽ', 'AACDEILLNOORSTUYZ'),
                     TRANSLATE(UPPER(?), 'ÁÄČĎÉÍĹĽŇÓÔŔŠŤÚÝŽ', 'AACDEILLNOORSTUYZ')

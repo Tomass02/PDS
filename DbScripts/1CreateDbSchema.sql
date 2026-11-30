@@ -193,6 +193,11 @@ CREATE TABLE predpis (
         REFERENCES vysetrenie (id_vysetrenie)
 );
 
+-- Katalog liekov sa nachadza vo vzdialenej databaze Obelix.
+-- Skript 0CreateLiekOnObelix.sql musi byt spusteny na Obelixe pred tymto skriptom.
+CREATE DATABASE LINK liek_obelix_link
+    USING '(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=obelix.fri.uniza.sk)(PORT=1521))(CONNECT_DATA=(SID=orcl)))';
+
 -- Zrychluje vyhladavanie zvierat podla majitela.
 CREATE INDEX zviera_majitel_ix
     ON zviera (id_majitel);
@@ -243,7 +248,6 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON faktura TO BIELIKOVA3, HODAS28;
 GRANT SELECT, INSERT, UPDATE, DELETE ON cennik TO BIELIKOVA3, HODAS28;
 GRANT SELECT, INSERT, UPDATE, DELETE ON polozka_faktury TO BIELIKOVA3, HODAS28;
 GRANT SELECT, INSERT, UPDATE, DELETE ON platba TO BIELIKOVA3, HODAS28;
-GRANT SELECT, INSERT, UPDATE, DELETE ON liek TO BIELIKOVA3, HODAS28;
 GRANT SELECT, INSERT, UPDATE, DELETE ON predpis TO BIELIKOVA3, HODAS28;
 
 -- prava objekty
