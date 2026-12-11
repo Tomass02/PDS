@@ -35,6 +35,11 @@ V aplikácii otvorte **Výstupy** (`/report`). Pri reportoch s filtrom roka sa p
 | 10 | Vek zvierat podľa druhu | Počet zvierat a minimálny, priemerný a maximálny vek v rokoch. | `MONTHS_BETWEEN`, `MIN`, `AVG`, `MAX` |
 | 11 | Predpisy podľa druhu zvieraťa | Počet predpisov so začiatkom liečby v zvolenom roku a ich priemerné trvanie. Priemer zahŕňa uzavreté intervaly vrátane prvého a posledného dňa. | `COUNT`, `AVG`, práca s intervalom dátumov |
 | 12 | Prílohy uložené v databáze | Fotografie a skeny s veľkosťou v bajtoch. Obsah môžete otvoriť z prehľadu. | `DBMS_LOB.GETLENGTH`, načítanie obsahu BLOB podľa ID |
+| 13 | Opakované návštevy do 30 dní | Počet a podiel návratov podľa druhu vrátane prechodu medzi rokmi. Jedna návšteva na zviera a deň. | `LAG`, `PARTITION BY`, `AVG` |
+| 14 | Tržby podľa spôsobu platby | Počet platieb, suma a percento ročných tržieb. | `SUM`, `OVER ()`, `NULLIF` |
+| 15 | Vyťaženosť ambulancie podľa hodín | Poradie hodín s vyšetreniami, počty vyšetrení, zvierat a aktívnych dní. | `DENSE_RANK`, `COUNT(DISTINCT …)` |
+
+Výstupy 13 až 15 sú rezervné. [Kontrola kódu podľa zadania](../Kontrola-kodu.md)
 
 Fotografiu nahrajte cez formulár zvieraťa a sken cez formulár faktúry.
 V zozname zvierat sa zobrazí náhľad fotografie, v zozname faktúr odkaz na sken.
@@ -58,6 +63,10 @@ src/main/resources/
 ```
 
 ## 1. Databaza
+
+Pre existujúcu staršiu schému bez mazania dát spusti iba [5Validacie.sql](../DbScripts/5Validacie.sql). Oracle skontroluje aj uložené riadky. Ak pri niektorom pravidle nájde chybu, oprav údaje a skript zopakuj. Predchádzajúce úspešné zmeny zostanú uložené.
+
+**Čisté pretestovanie zmaže lokálne údaje vrátane príloh.** V samostatnom pripojení vlastníka testovacej schémy spusti [0ResetDb.sql](../DbScripts/0ResetDb.sql) cez F5 a potvrď názov schémy. Potom spusti lokálne skripty 1, 2 a 4. Vzdialenú tabuľku LIEK netreba vytvárať znova.
 
 V Obelixe najprv spusti `DbScripts/0CreateLiekOnObelix.sql` pod svojim uctom. Tabulka `LIEK` sa vytvori v tvojej schéme.
 Link `liek_obelix_link` pouziva prihlasenie aplikacie, takze pouzivatel a heslo musia byt rovnake ako v `.env` (`DB_USER`, `DB_PASSWORD`).
