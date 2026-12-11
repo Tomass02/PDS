@@ -66,7 +66,7 @@ src/main/resources/
 
 Pre existujúcu staršiu schému bez mazania dát spusti iba [5Validacie.sql](../DbScripts/5Validacie.sql). Oracle skontroluje aj uložené riadky. Ak pri niektorom pravidle nájde chybu, oprav údaje a skript zopakuj. Predchádzajúce úspešné zmeny zostanú uložené.
 
-**Čisté pretestovanie zmaže lokálne údaje vrátane príloh.** V samostatnom pripojení vlastníka testovacej schémy spusti [0ResetDb.sql](../DbScripts/0ResetDb.sql) cez F5 a potvrď názov schémy. Potom spusti lokálne skripty 1, 2 a 4. Vzdialenú tabuľku LIEK netreba vytvárať znova.
+**Reset bez potvrdenia zmaže lokálne tabuľky projektu vrátane údajov a príloh.** V pripojení vlastníka testovacej schémy spusti [0ResetDb.sql](../DbScripts/0ResetDb.sql) cez F5. Pri obnove v skripte 1 preskoč existujúci CREATE DATABASE LINK a potom spusti skripty 2 a 4. Vzdialená tabuľka LIEK zostáva zachovaná.
 
 V Obelixe najprv spusti `DbScripts/0CreateLiekOnObelix.sql` pod svojim uctom. Tabulka `LIEK` sa vytvori v tvojej schéme.
 Link `liek_obelix_link` pouziva prihlasenie aplikacie, takze pouzivatel a heslo musia byt rovnake ako v `.env` (`DB_USER`, `DB_PASSWORD`).
