@@ -148,6 +148,8 @@ CREATE TABLE faktura (
     datum_splatnosti DATE NOT NULL,
     stav_uhrady      VARCHAR2(20),
     scan_faktury     BLOB,
+    CONSTRAINT faktura_suma_ck CHECK (suma_celkom >= 0),
+    CONSTRAINT faktura_splatnost_ck CHECK (TRUNC(datum_splatnosti) >= TRUNC(datum_vystavenia)),
     CONSTRAINT faktura_pk PRIMARY KEY (id_faktura),
     CONSTRAINT faktura_vysetrenie_fk FOREIGN KEY (id_vysetrenie)
         REFERENCES vysetrenie (id_vysetrenie),
@@ -162,6 +164,9 @@ CREATE TABLE polozka_faktury (
     mnozstvo           NUMBER(8,2),
     jednotkova_cena    NUMBER(10,2),
     sadzba_dph         NUMBER(5,2),
+    CONSTRAINT polozka_mnozstvo_ck CHECK (mnozstvo IS NOT NULL AND mnozstvo > 0),
+    CONSTRAINT polozka_cena_ck CHECK (jednotkova_cena IS NOT NULL AND jednotkova_cena >= 0),
+    CONSTRAINT polozka_dph_ck CHECK (sadzba_dph BETWEEN 0 AND 100),
     CONSTRAINT polozka_faktury_pk PRIMARY KEY (id_polozka_faktury),
     CONSTRAINT polozka_faktury_faktura_fk FOREIGN KEY (id_faktura)
         REFERENCES faktura (id_faktura)
@@ -175,6 +180,7 @@ CREATE TABLE platba (
     suma              NUMBER(10,2) NOT NULL,
     sposob_platby     VARCHAR2(30),
     variabilny_symbol VARCHAR2(30),
+    CONSTRAINT platba_suma_ck CHECK (suma > 0),
     CONSTRAINT platba_pk PRIMARY KEY (id_platba),
     CONSTRAINT platba_faktura_fk FOREIGN KEY (id_faktura)
         REFERENCES faktura (id_faktura)
@@ -188,6 +194,7 @@ CREATE TABLE predpis (
     datum_od      DATE,
     datum_do      DATE,
     poznamka      VARCHAR2(200),
+    CONSTRAINT predpis_datum_ck CHECK (datum_do IS NULL OR (datum_od IS NOT NULL AND TRUNC(datum_do) >= TRUNC(datum_od))),
     CONSTRAINT predpis_pk PRIMARY KEY (id_predpis),
     CONSTRAINT predpis_vysetrenie_fk FOREIGN KEY (id_vysetrenie)
         REFERENCES vysetrenie (id_vysetrenie)
@@ -239,13 +246,10 @@ CREATE INDEX predpis_vysetrenie_ix
 GRANT SELECT, INSERT, UPDATE, DELETE ON osoba TO BIELIKOVA3, HODAS28;
 GRANT SELECT, INSERT, UPDATE, DELETE ON majitel TO BIELIKOVA3, HODAS28;
 GRANT SELECT, INSERT, UPDATE, DELETE ON veterinar TO BIELIKOVA3, HODAS28;
-GRANT SELECT, INSERT, UPDATE, DELETE ON druh TO BIELIKOVA3, HODAS28;
-GRANT SELECT, INSERT, UPDATE, DELETE ON plemeno TO BIELIKOVA3, HODAS28;
 GRANT SELECT, INSERT, UPDATE, DELETE ON zviera TO BIELIKOVA3, HODAS28;
 GRANT SELECT, INSERT, UPDATE, DELETE ON zdravotna_karta TO BIELIKOVA3, HODAS28;
 GRANT SELECT, INSERT, UPDATE, DELETE ON vysetrenie TO BIELIKOVA3, HODAS28;
 GRANT SELECT, INSERT, UPDATE, DELETE ON faktura TO BIELIKOVA3, HODAS28;
-GRANT SELECT, INSERT, UPDATE, DELETE ON cennik TO BIELIKOVA3, HODAS28;
 GRANT SELECT, INSERT, UPDATE, DELETE ON polozka_faktury TO BIELIKOVA3, HODAS28;
 GRANT SELECT, INSERT, UPDATE, DELETE ON platba TO BIELIKOVA3, HODAS28;
 GRANT SELECT, INSERT, UPDATE, DELETE ON predpis TO BIELIKOVA3, HODAS28;
