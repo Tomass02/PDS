@@ -168,6 +168,48 @@ public class StatisticalReports {
                        '/faktury/' || f.id_faktura || '/scan'
                 FROM faktura f WHERE DBMS_LOB.GETLENGTH(f.scan_faktury) > 0
                 ORDER BY 1, 2
+                """),
+        new Definition("navraty", "Opakované návštevy do 30 dní", "Za každý druh počíta návštevy, ktorým predchádzala návšteva rovnakého zvieraťa o 1 až 30 kalendárnych dní skôr. Viac vyšetrení v jeden deň je jedna návšteva. Započíta aj návraty po decembrovej návšteve.",
+                List.of("Druh", "Návštevy", "Návraty", "Podiel návratov (%)"),
+                Period.START, """
+                WITH parametre AS (SELECT CAST(? AS DATE) zaciatok FROM dual),
+                dni AS (
+                    SELECT DISTINCT v.id_zdravotna_karta, TRUNC(v.datum_cas_vysetrenia) den
+                    FROM vysetrenie v CROSS JOIN parametre p
+                    WHERE v.datum_cas_vysetrenia >= p.zaciatok - 30
+                      AND v.datum_cas_vysetrenia < ADD_MONTHS(p.zaciatok, 12)
+                ), navstevy AS (
+                    SELECT id_zdravotna_karta, den,
+                           CASE WHEN den - LAG(den) OVER (PARTITION BY id_zdravotna_karta ORDER BY den)
+                                     <= 30 THEN 1 ELSE 0 END navrat
+                    FROM dni
+                )
+                SELECT z.druh, COUNT(*), SUM(n.navrat), ROUND(100 * AVG(n.navrat), 2)
+                FROM navstevy n JOIN zdravotna_karta k ON k.id_zdravotna_karta = n.id_zdravotna_karta
+                JOIN zviera z ON z.id_zviera = k.id_zviera CROSS JOIN parametre p
+                WHERE n.den >= p.zaciatok
+                GROUP BY z.druh ORDER BY z.druh
+                """),
+        new Definition("sposoby-platby", "Tržby podľa spôsobu platby", "Počet platieb, ich suma a podiel na celoročných tržbách. Pri nulových tržbách sa podiel neuvádza.",
+                List.of("Spôsob platby", "Platby", "Tržby (€)", "Podiel (%)"),
+                Period.RANGE, """
+                SELECT NVL(TRIM(sposob_platby), 'Neuvedené'), COUNT(*), SUM(suma),
+                       ROUND(100 * SUM(suma) / NULLIF(SUM(SUM(suma)) OVER (), 0), 2)
+                FROM platba
+                WHERE datum_cas_platby >= ? AND datum_cas_platby < ?
+                GROUP BY NVL(TRIM(sposob_platby), 'Neuvedené')
+                ORDER BY 3 DESC, 1
+                """),
+        new Definition("vytazenost-podla-hodin", "Vyťaženosť ambulancie podľa hodín", "Hodiny s vyšetreniami za zvolený rok zoradené podľa počtu vyšetrení. Hodina 09:00 zahŕňa celý interval do 10:00 bez jeho konca.",
+                List.of("Poradie", "Od", "Vyšetrenia", "Rôzne zvieratá", "Aktívne dni"),
+                Period.RANGE, """
+                SELECT DENSE_RANK() OVER (ORDER BY COUNT(*) DESC),
+                       TO_CHAR(datum_cas_vysetrenia, 'HH24') || ':00', COUNT(*),
+                       COUNT(DISTINCT id_zdravotna_karta), COUNT(DISTINCT TRUNC(datum_cas_vysetrenia))
+                FROM vysetrenie
+                WHERE datum_cas_vysetrenia >= ? AND datum_cas_vysetrenia < ?
+                GROUP BY TO_CHAR(datum_cas_vysetrenia, 'HH24')
+                ORDER BY 1, 2
                 """)
     );
 
