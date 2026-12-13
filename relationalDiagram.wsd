@@ -28,10 +28,6 @@ class t_zdravotny_stav_nt <<nested table>> {
   TYPE t_zdravotny_stav_nt AS TABLE OF t_zdravotny_stav
 }
 
-note top of t_zdravotny_stav_nt
-  Zatiaľ nie je definovaný v 1CreateDbSchema.sql.
-  Doplniť pred použitím v PL/SQL reportoch.
-end note
 
 entity OSOBA {
   id_osoba    : NUMBER <<PK>> NN
@@ -179,21 +175,23 @@ note bottom of LIEK
 end note
 
 note bottom of VYSETRENIE
-  MINIMÁLNE VÝSTUPY (agregácie, dátumy, analytické/window funkcie)
-  1. Počty vyšetrení a tržby podľa mesiaca.
-  2. Počty vyšetrení podľa druhu zvieraťa a mesiaca.
-  3. Najčastejšie diagnózy podľa obdobia.
-  4. Vyťaženosť veterinárov; RANK podľa mesiaca.
-  5. Priemerný/maximálny rizikový index podľa druhu.
-  6. Kĺzavý priemer počtu vyšetrení za 30 dní.
-  7. Kumulatívne tržby v čase (SUM OVER).
-  8. Neuhradené faktúry a dni po splatnosti.
-  9. Tržby podľa kategórie služby a obdobia.
-  10. Zmena hmotnosti zvieraťa v čase (LAG).
-  11. Opakované návštevy do 30 dní (časové okno).
-  12. Ročné výdavky majiteľov; ROW_NUMBER/RANK.
-  Vybrané reporty majú spracovať objekt t_zdravotny_stav,
-  PL/SQL RECORD a kolekciu; jeden výstup poskytovať ako JSON/XML.
+  VÝSTUPY APLIKÁCIE
+  1. Zdravotný stav a rizikový index.
+  2. Zvieratá a majitelia v JSON.
+  3. Vyšetrenia po mesiacoch, vrátane mesiacov bez vyšetrení.
+     SQL vytvorí 12 mesiacov a pripojí vyšetrenia cez LEFT JOIN.
+  4. Vyťaženosť veterinárov.
+  5. Posledné vyšetrenie zvieraťa v roku.
+  6. Najčastejšie diagnózy podľa druhu.
+  7. TOP 10 majiteľov podľa faktúr bez platby.
+  8. Mesačné tržby a kĺzavý súčet za tri mesiace.
+  9. Zvieratá podľa mesta a druhu.
+  10. Vek zvierat podľa druhu.
+  11. Predpisy podľa druhu zvieraťa.
+  12. Prílohy uložené v databáze.
+  13. Opakované návštevy do 30 dní.
+  14. Tržby podľa spôsobu platby.
+  15. Vyťaženosť ambulancie podľa hodín.
 end note
 
 @enduml

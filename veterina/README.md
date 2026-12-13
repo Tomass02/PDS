@@ -23,9 +23,9 @@ V aplikácii otvorte **Výstupy** (`/report`). Pri reportoch s filtrom roka sa p
 
 | # | Výstup | Čo zobrazuje | Použité techniky |
 | --- | --- | --- | --- |
-| 1 | Zdravotný stav a rizikový index | Namerané hodnoty a riziko pri vyšetreniach. | `T_ZDRAVOTNY_STAV`, `vypocitaj_rizikovy_index()`, triedenie cez `MAP` |
+| 1 | Zdravotný stav a rizikový index | Namerané hodnoty, riziko pri vyšetrení a priemerné riziko zo všetkých vyšetrení zvieraťa. | `T_ZDRAVOTNY_STAV`, triedenie cez `MAP`, PL/SQL `RECORD`, kolekcia `T_ZDRAVOTNY_STAV_NT` |
 | 2 | Zvieratá a majitelia v JSON | Identifikáciu, druh, dátum narodenia a majiteľa každého zvieraťa. | Oracle `JSON_OBJECT`, `JSON_ARRAYAGG` |
-| 3 | Vyšetrenia po mesiacoch | Za zvolený rok zobrazí všetkých 12 mesiacov vrátane mesiacov bez vyšetrení. | PL/SQL `RECORD`, kolekcia, `BULK COLLECT`, `PIPE ROW`, `COUNT` |
+| 3 | Vyšetrenia po mesiacoch | Za zvolený rok zobrazí všetkých 12 mesiacov vrátane mesiacov bez vyšetrení. | `COUNT`, `ADD_MONTHS`, `CONNECT BY`, `LEFT JOIN` |
 | 4 | Vyťaženosť veterinárov | Poradie podľa počtu vyšetrení za rok. Pri rovnakom počte majú veterinári rovnaké poradie. | `RANK`, `COUNT`, `COUNT(DISTINCT …)`, rozsah dátumov |
 | 5 | Posledné vyšetrenie zvieraťa v roku | Posledné vyšetrenie každého zvieraťa za vybraný rok. | `ROW_NUMBER`, `PARTITION BY`, metóda objektu `T_ZDRAVOTNY_STAV` |
 | 6 | Najčastejšie diagnózy podľa druhu | Tri najčastejšie diagnózy za rok pre každý druh zvieraťa. | `COUNT`, `ROW_NUMBER`, `PARTITION BY`, filter roka |
@@ -64,9 +64,11 @@ src/main/resources/
 
 ## 1. Databaza
 
+Pre report zdravotného stavu v existujúcej schéme spusti definíciu typu `T_ZDRAVOTNY_STAV_NT` z [1CreateDbSchema.sql](../DbScripts/1CreateDbSchema.sql), ak typ ešte chýba, a definíciu funkcie `F_PRIEMERNY_RIZIKOVY_INDEX` z [2Checkpoint.sql](../DbScripts/2Checkpoint.sql). Potrebné sú iba tieto definície.
+
 Pre existujúcu staršiu schému bez mazania dát spusti iba [5Validacie.sql](../DbScripts/5Validacie.sql). Oracle skontroluje aj uložené riadky. Ak pri niektorom pravidle nájde chybu, oprav údaje a skript zopakuj. Predchádzajúce úspešné zmeny zostanú uložené.
 
-**Reset bez potvrdenia zmaže lokálne tabuľky projektu vrátane údajov a príloh.** V pripojení vlastníka testovacej schémy spusti [0ResetDb.sql](../DbScripts/0ResetDb.sql) cez F5. Pri obnove v skripte 1 preskoč existujúci CREATE DATABASE LINK a potom spusti skripty 2 a 4. Vzdialená tabuľka LIEK zostáva zachovaná.
+**Reset bez potvrdenia zmaže lokálne tabuľky projektu vrátane údajov a príloh.** V pripojení vlastníka testovacej schémy spusti [0ResetDb.sql](../DbScripts/0ResetDb.sql) cez F5. Pri obnove v skripte 1 preskoč existujúci CREATE DATABASE LINK a potom spusti skript 2. Vzdialená tabuľka LIEK zostáva zachovaná.
 
 V Obelixe najprv spusti `DbScripts/0CreateLiekOnObelix.sql` pod svojim uctom. Tabulka `LIEK` sa vytvori v tvojej schéme.
 Link `liek_obelix_link` pouziva prihlasenie aplikacie, takze pouzivatel a heslo musia byt rovnake ako v `.env` (`DB_USER`, `DB_PASSWORD`).
@@ -76,7 +78,6 @@ V Oracle (lokalna schema) potom spusti:
 ```sql
 @1CreateDbSchema.sql
 @2Checkpoint.sql
-@4Reports.sql
 ```
 
 
