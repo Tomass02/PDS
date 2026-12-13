@@ -10,7 +10,7 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class StatisticalReports {
-    public enum Period { ALL, YEAR, START, RANGE }
+    public enum Period { ALL, START, RANGE }
 
     public record Definition(String id, String title, String description, List<String> columns,
                              Period period, String sql) {
@@ -22,10 +22,16 @@ public class StatisticalReports {
     private static final List<Definition> REPORTS = List.of(
         new Definition("vysetrenia-po-mesiacoch", "Vyšetrenia po mesiacoch", "Za zvolený rok zobrazí všetkých 12 mesiacov vrátane mesiacov bez vyšetrení.",
                 List.of("Mesiac", "Počet vyšetrení"),
-                Period.YEAR, """
-                SELECT TO_CHAR(mesiac, 'YYYY-MM'), pocet
-                FROM TABLE(pck_vystupy.vysetrenia_po_mesiacoch(?))
-                ORDER BY mesiac
+                Period.START, """
+                SELECT TO_CHAR(m.mesiac, 'YYYY-MM'), COUNT(v.id_vysetrenie)
+                FROM (
+                    SELECT ADD_MONTHS(?, LEVEL - 1) mesiac
+                    FROM dual CONNECT BY LEVEL <= 12
+                ) m
+                LEFT JOIN vysetrenie v ON v.datum_cas_vysetrenia >= m.mesiac
+                                     AND v.datum_cas_vysetrenia < ADD_MONTHS(m.mesiac, 1)
+                GROUP BY m.mesiac
+                ORDER BY m.mesiac
                 """),
         new Definition("vytazenost-veterinarov", "Vyťaženosť veterinárov", "Poradie podľa počtu vyšetrení za rok. Pri rovnakom počte majú veterinári rovnaké poradie.",
                 List.of("Poradie", "Veterinár", "Vyšetrenia", "Zvieratá"),
@@ -227,7 +233,6 @@ public class StatisticalReports {
         Date start = Date.valueOf(LocalDate.of(year, 1, 1));
         Object[] parameters = switch (report.period()) {
             case ALL -> new Object[0];
-            case YEAR -> new Object[] {year};
             case START -> new Object[] {start};
             case RANGE -> new Object[] {start, Date.valueOf(start.toLocalDate().plusYears(1))};
         };
