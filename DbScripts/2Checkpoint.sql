@@ -71,6 +71,47 @@ CREATE OR REPLACE TYPE BODY t_zdravotny_stav AS
 END;
 /
 
+-- Priemer rizikoveho indexu pre report zdravotneho stavu.
+CREATE OR REPLACE FUNCTION f_priemerny_rizikovy_index(
+    p_id_zdravotna_karta IN NUMBER
+) RETURN NUMBER IS
+    TYPE t_suhrn IS RECORD (
+        suma_rizika  NUMBER,
+        pocet_hodnot PLS_INTEGER
+    );
+
+    CURSOR c_stavy IS
+        SELECT v.detaily_stavu
+        FROM vysetrenie v
+        WHERE v.id_zdravotna_karta = p_id_zdravotna_karta;
+
+    v_stavy  t_zdravotny_stav_nt;
+    v_suhrn  t_suhrn;
+    v_riziko NUMBER;
+BEGIN
+    v_suhrn.suma_rizika := 0;
+    v_suhrn.pocet_hodnot := 0;
+
+    OPEN c_stavy;
+    LOOP
+        FETCH c_stavy BULK COLLECT INTO v_stavy LIMIT 100;
+        EXIT WHEN v_stavy.COUNT = 0;
+
+        FOR i IN 1 .. v_stavy.COUNT LOOP
+            v_riziko := v_stavy(i).vypocitaj_rizikovy_index();
+            IF v_riziko IS NOT NULL THEN
+                v_suhrn.suma_rizika := v_suhrn.suma_rizika + v_riziko;
+                v_suhrn.pocet_hodnot := v_suhrn.pocet_hodnot + 1;
+            END IF;
+        END LOOP;
+    END LOOP;
+    CLOSE c_stavy;
+
+    RETURN ROUND(v_suhrn.suma_rizika / NULLIF(v_suhrn.pocet_hodnot, 0), 2);
+END f_priemerny_rizikovy_index;
+/
+SHOW ERRORS FUNCTION f_priemerny_rizikovy_index
+
 -- ----------------------------
 -- Vzorove data
 -- ----------------------------

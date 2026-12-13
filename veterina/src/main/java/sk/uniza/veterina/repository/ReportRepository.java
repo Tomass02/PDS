@@ -13,17 +13,25 @@ public class ReportRepository {
 
     public List<Map<String, Object>> objectReport(long offset) {
         return jdbc.queryForList("""
-            SELECT v.id_vysetrenie, z.meno zviera,
-                   v.detaily_stavu.teplota_c teplota_c,
-                   v.detaily_stavu.srdecn_tep srdecny_tep,
-                   v.detaily_stavu.hmotnost_kg hmotnost_kg,
-                   v.detaily_stavu.zavaznost zavaznost,
-                   v.detaily_stavu.vypocitaj_rizikovy_index() rizikovy_index
-            FROM vysetrenie v
-            JOIN zdravotna_karta zk ON zk.id_zdravotna_karta=v.id_zdravotna_karta
-            JOIN zviera z ON z.id_zviera=zk.id_zviera
-            ORDER BY v.detaily_stavu, v.id_vysetrenie
-            OFFSET ? ROWS FETCH NEXT 51 ROWS ONLY
+            WITH strana AS (
+                SELECT v.id_vysetrenie, z.meno zviera, v.id_zdravotna_karta,
+                       v.detaily_stavu.teplota_c teplota_c,
+                       v.detaily_stavu.srdecn_tep srdecny_tep,
+                       v.detaily_stavu.hmotnost_kg hmotnost_kg,
+                       v.detaily_stavu.zavaznost zavaznost,
+                       v.detaily_stavu.vypocitaj_rizikovy_index() rizikovy_index,
+                       v.detaily_stavu.sort_key() poradie
+                FROM vysetrenie v
+                JOIN zdravotna_karta zk ON zk.id_zdravotna_karta = v.id_zdravotna_karta
+                JOIN zviera z ON z.id_zviera = zk.id_zviera
+                ORDER BY poradie, v.id_vysetrenie
+                OFFSET ? ROWS FETCH NEXT 51 ROWS ONLY
+            )
+            SELECT s.id_vysetrenie, s.zviera, s.teplota_c, s.srdecny_tep, s.hmotnost_kg,
+                   s.zavaznost, s.rizikovy_index,
+                   (SELECT f_priemerny_rizikovy_index(s.id_zdravotna_karta) FROM dual) priemer_rizika
+            FROM strana s
+            ORDER BY s.poradie, s.id_vysetrenie
             """, offset);
     }
 
